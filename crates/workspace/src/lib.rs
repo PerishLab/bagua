@@ -2,6 +2,7 @@ mod control;
 mod geometry;
 mod identity;
 mod layout;
+mod manifest;
 mod names;
 mod objects;
 mod session;
@@ -9,6 +10,7 @@ mod session;
 pub use control::{Control, Failure};
 pub use geometry::{Canvas, Edge, Geometry, Sizing};
 pub use identity::{Id, Target};
+pub use manifest::{FORMAT, Leaf, Manifest, Plan, Saved, Tab};
 pub use names::valid;
 pub use session::Session;
 

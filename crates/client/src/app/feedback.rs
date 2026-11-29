@@ -25,7 +25,56 @@ impl App {
         }
     }
 
+    pub fn qualified(&mut self, value: bool) {
+        if self.qualified != value {
+            self.qualified = value;
+            self.dirty = true;
+        }
+    }
+
+    pub fn reconnecting(&mut self, value: bool) {
+        if self.reconnecting != value {
+            self.reconnecting = value;
+            self.dirty = true;
+        }
+    }
+
+    pub fn reset(&mut self, actor: workspace::Id, session: workspace::Id) {
+        self.actor = actor;
+        self.session = session;
+        self.catalog = None;
+        self.screens.clear();
+        self.faults.clear();
+        self.past = super::history::Past::default();
+        self.records.clear();
+        self.selection = None;
+        self.pointer = None;
+        self.reconnecting = false;
+        self.recovering = false;
+        self.done = false;
+        self.drift = false;
+        self.qualified = false;
+        self.dirty = true;
+    }
+
+    pub fn pending(&self) -> Option<workspace::Id> {
+        let pane = self.focus()?;
+        let active = self
+            .session()?
+            .windows()
+            .flat_map(|w| w.panes())
+            .find(|p| p.id() == pane)?;
+        (active.state() == workspace::State::Pending).then_some(pane)
+    }
+
+    pub fn name(&self) -> Option<String> {
+        self.session().map(|s| s.name().to_owned())
+    }
+
     pub(crate) fn mode(&self) -> String {
+        if self.reconnecting {
+            return "Reconnecting".into();
+        }
         if self.recovering {
             return "Recovering".into();
         }

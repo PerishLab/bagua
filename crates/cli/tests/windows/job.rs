@@ -59,6 +59,10 @@ fn enter(home: &Path, size: Size, flags: u32) -> (OwnedHandle, peer::Peer) {
     (job, shell)
 }
 
+pub fn permit(pid: u32) -> OwnedHandle {
+    login(pid, JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+}
+
 pub fn session(home: &Path, size: Size) -> (OwnedHandle, peer::Peer) {
     enter(home, size, JOB_OBJECT_LIMIT_BREAKAWAY_OK)
 }

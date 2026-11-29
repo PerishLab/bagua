@@ -23,6 +23,26 @@ impl Window {
         }
     }
 
+    pub(crate) fn restored(
+        id: Id,
+        tab: &crate::Tab,
+        focus: Id,
+        built: (Tree, BTreeMap<Id, Pane>),
+    ) -> Self {
+        Self {
+            id,
+            name: tab.name.clone(),
+            automatic: tab.automatic,
+            focus,
+            tree: built.0,
+            panes: built.1,
+        }
+    }
+
+    pub(crate) fn tree(&self) -> &Tree {
+        &self.tree
+    }
+
     pub fn id(&self) -> Id {
         self.id
     }

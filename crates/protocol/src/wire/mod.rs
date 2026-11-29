@@ -3,6 +3,7 @@ mod context;
 mod history;
 mod image;
 mod screen;
+mod upgrade;
 
 use crate::{Failure, Reply};
 pub use codec::{Decoder, encode};
@@ -12,6 +13,7 @@ pub use image::Image;
 pub use screen::Screen;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+pub use upgrade::{Diagnostics, Lifecycle, Policy, SCHEMA, Upgrade, Witness};
 use workspace::Id;
 
 pub const REQUEST: usize = 131_072;
@@ -56,8 +58,19 @@ pub enum Message {
         version: u16,
         #[serde(default)]
         identity: Option<Image>,
+        #[serde(default)]
+        instance: Option<[u8; 16]>,
+        #[serde(default)]
+        witness: Option<Witness>,
+        #[serde(default)]
+        upgrade: Upgrade,
         client: Id,
         canvas: workspace::Geometry,
+    },
+    Lifecycle(Lifecycle),
+    Status {
+        request: u64,
+        state: Diagnostics,
     },
     Catalog(workspace::Snapshot),
     Reply(Reply),

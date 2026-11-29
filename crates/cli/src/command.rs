@@ -13,9 +13,11 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
         | Action::Open { .. }
         | Action::Connect { .. }
         | Action::Serve { .. }
+        | Action::Upgrade { .. }
         | Action::Control => {
             return Err(Failure::Unavailable);
         }
+        Action::Status => return Ok(Command::Status),
         Action::Shutdown => return Ok(Command::Shutdown),
         Action::Inspect { pane, .. } => return Ok(Command::Inspect(Command::identity(*pane)?)),
         Action::Start {

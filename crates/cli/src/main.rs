@@ -156,7 +156,7 @@ fn observe(args: &Args, config: &config::Loaded) -> observation::Observer {
 fn initialize(args: &Args, config: &mut config::Loaded) -> Result<(), Error> {
     if !matches!(
         args.selected(),
-        args::Action::Enter { .. } | args::Action::Serve { .. }
+        args::Action::Enter { .. } | args::Action::Serve { .. } | args::Action::Upgrade { .. }
     ) {
         return Ok(());
     }
@@ -165,23 +165,38 @@ fn initialize(args: &Args, config: &mut config::Loaded) -> Result<(), Error> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     let executable = std::env::current_exe()?;
     let image = startup::image(&executable)?;
-    let environment = radicula_process::Environment::new(
-        KEYS.iter()
-            .copied()
-            .filter_map(|key| std::env::var_os(key).map(|value| (key.into(), value))),
-    );
+    let mut envmap = std::collections::BTreeMap::new();
+    let pairs: Vec<_> = KEYS
+        .iter()
+        .copied()
+        .filter_map(|key| {
+            let value = std::env::var_os(key)?;
+            if let Ok(text) = value.clone().into_string() {
+                envmap.insert(key.to_owned(), text);
+            }
+            Some((key.into(), value))
+        })
+        .collect();
+    let (sh, argv) = config::shell(&envmap);
+    envmap.insert("TERM".into(), "xterm-256color".into());
     config.invocation = Some(startup::Invocation {
         executable,
         image,
-        environment,
+        environment: radicula_process::Environment::new(pairs),
+        shell: protocol::wire::Program {
+            executable: sh,
+            args: argv,
+            cwd: String::new(),
+            environment: envmap,
+        },
     });
     Ok(())
 }
 
 fn defaults(args: &mut Args, config: &config::Loaded) -> Result<(), Error> {
-    if args.observe
-        || !matches!(args.selected(), args::Action::Enter { launch, .. } if launch.executable.is_none())
-    {
+    let want = matches!(args.selected(), args::Action::Enter { launch, .. } if launch.executable.is_none())
+        || matches!(args.selected(), args::Action::Upgrade { resume: true, .. });
+    if args.observe || !want {
         return Ok(());
     }
     let mut environment = std::collections::BTreeMap::new();
@@ -237,37 +252,7 @@ fn execute(args: &Args, config: config::Loaded) -> Result<(), Error> {
     }
     let command = command::parse(args.selected())?;
     let profile = bagua::dispatch(Request::identified(args.request, command)?)?;
-    if args.json {
-        let components = profile
-            .components
-            .iter()
-            .map(|capability| {
-                serde_json::json!({
-                    "name": capability.component.name(),
-                    "state": capability.state.name(),
-                })
-            })
-            .collect::<Vec<_>>();
-        println!(
-            "{}",
-            serde_json::json!({
-                "version": protocol::VERSION,
-                "request": args.request,
-                "runtime": profile.runtime,
-                "components": components,
-                "excluded": bagua::EXCLUDED,
-            })
-        );
-    } else {
-        println!("Terminal hosting available: {}", profile.runtime);
-        for capability in profile.components {
-            println!(
-                "{}: {}",
-                capability.component.name(),
-                capability.state.name()
-            );
-        }
-    }
+    remote::capabilities(profile, args.request, args.json);
     Ok(())
 }
 

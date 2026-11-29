@@ -1,0 +1,250 @@
+use crate::{Edge, Failure, Id, Pane, Session, Sizing, Split, Window, World, layout::Tree, valid};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const FORMAT: u16 = 1;
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub version: u16,
+    pub instance: [u8; 16],
+    pub expires: u64,
+    pub sessions: Vec<Saved>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Saved {
+    pub name: String,
+    pub selected: usize,
+    pub header: bool,
+    pub edge: Edge,
+    pub sizing: Sizing,
+    pub windows: Vec<Tab>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Tab {
+    pub name: String,
+    pub automatic: bool,
+    pub focus: usize,
+    pub layout: Plan,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub enum Plan {
+    Leaf(Leaf),
+    Split {
+        split: Split,
+        first: Box<Self>,
+        second: Box<Self>,
+    },
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Leaf {
+    pub cwd: Option<String>,
+}
+
+impl Manifest {
+    pub fn capture(
+        world: &World,
+        instance: [u8; 16],
+        expires: u64,
+        cwds: &BTreeMap<Id, String>,
+    ) -> Self {
+        let sessions = world
+            .snapshot()
+            .sessions()
+            .map(|session| save(session, cwds))
+            .collect();
+        Self {
+            version: FORMAT,
+            instance,
+            expires,
+            sessions,
+        }
+    }
+
+    pub fn validate(&self, now: u64) -> Result<(), Failure> {
+        if self.version != FORMAT || now > self.expires {
+            return Err(Failure::State);
+        }
+        if self.sessions.len() > 32 {
+            return Err(Failure::Capacity);
+        }
+        let mut names = BTreeSet::new();
+        let mut total = 0usize;
+        for session in &self.sessions {
+            if !valid(&session.name) || !names.insert(session.name.as_str()) {
+                return Err(Failure::Name);
+            }
+            if !session.sizing.geometry().valid() {
+                return Err(Failure::Geometry);
+            }
+            if session.windows.is_empty() || session.windows.len() > 32 {
+                return Err(Failure::Capacity);
+            }
+            if session.selected >= session.windows.len() {
+                return Err(Failure::State);
+            }
+            let mut tabs = BTreeSet::new();
+            for tab in &session.windows {
+                if !valid(&tab.name) || !tabs.insert(tab.name.as_str()) {
+                    return Err(Failure::Name);
+                }
+                let count = count(&tab.layout)?;
+                if tab.focus >= count {
+                    return Err(Failure::State);
+                }
+                total = total.checked_add(count).ok_or(Failure::Capacity)?;
+                if total > 32 {
+                    return Err(Failure::Capacity);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn restore(&self, now: u64) -> Result<(World, BTreeMap<Id, String>), Failure> {
+        self.validate(now)?;
+        let mut world = World::default();
+        let mut cwds = BTreeMap::new();
+        let mut next = 1u64;
+        for saved in &self.sessions {
+            let sid = alloc(&mut next)?;
+            let mut windows = BTreeMap::new();
+            let mut selected = None;
+            for (index, tab) in saved.windows.iter().enumerate() {
+                let wid = alloc(&mut next)?;
+                if index == saved.selected {
+                    selected = Some(wid);
+                }
+                let mut builder = Builder {
+                    next: &mut next,
+                    panes: BTreeMap::new(),
+                    order: Vec::new(),
+                    cwds: &mut cwds,
+                };
+                let tree = builder.build(&tab.layout)?;
+                let focus = *builder.order.get(tab.focus).ok_or(Failure::State)?;
+                let window = Window::restored(wid, tab, focus, (tree, builder.panes));
+                let canvas = crate::Canvas {
+                    geometry: saved.sizing.geometry(),
+                    header: saved.header,
+                    edge: saved.edge,
+                };
+                window.placements(canvas)?;
+                windows.insert(wid, window);
+            }
+            let session = Session::restored(sid, saved, windows, selected);
+            world.sessions.insert(sid, session);
+        }
+        world.revision = 1;
+        world.seed(next);
+        Ok((world, cwds))
+    }
+}
+
+fn alloc(next: &mut u64) -> Result<Id, Failure> {
+    let id = Id::new(*next).ok_or(Failure::Capacity)?;
+    *next = next.checked_add(1).ok_or(Failure::Capacity)?;
+    Ok(id)
+}
+
+fn save(session: &Session, cwds: &BTreeMap<Id, String>) -> Saved {
+    let list: Vec<&Window> = session.windows().collect();
+    let selected = session
+        .selected()
+        .and_then(|id| list.iter().position(|w| w.id() == id))
+        .unwrap_or(0);
+    let windows = list
+        .into_iter()
+        .map(|window| {
+            let mut order = Vec::new();
+            let layout = encode(window.tree(), cwds, &mut order);
+            let focus = order
+                .iter()
+                .position(|id| *id == window.focus())
+                .unwrap_or(0);
+            Tab {
+                name: window.name().into(),
+                automatic: window.automatic(),
+                focus,
+                layout,
+            }
+        })
+        .collect();
+    Saved {
+        name: session.name().into(),
+        selected,
+        header: session.header(),
+        edge: session.edge(),
+        sizing: session.sizing(),
+        windows,
+    }
+}
+
+fn encode(tree: &Tree, cwds: &BTreeMap<Id, String>, order: &mut Vec<Id>) -> Plan {
+    match tree {
+        Tree::Pane(id) => {
+            order.push(*id);
+            Plan::Leaf(Leaf {
+                cwd: cwds.get(id).cloned(),
+            })
+        }
+        Tree::Split {
+            split,
+            first,
+            second,
+        } => Plan::Split {
+            split: *split,
+            first: Box::new(encode(first, cwds, order)),
+            second: Box::new(encode(second, cwds, order)),
+        },
+    }
+}
+
+fn count(plan: &Plan) -> Result<usize, Failure> {
+    match plan {
+        Plan::Leaf(_) => Ok(1),
+        Plan::Split { first, second, .. } => count(first)?
+            .checked_add(count(second)?)
+            .ok_or(Failure::Capacity),
+    }
+}
+
+struct Builder<'a> {
+    next: &'a mut u64,
+    panes: BTreeMap<Id, Pane>,
+    order: Vec<Id>,
+    cwds: &'a mut BTreeMap<Id, String>,
+}
+
+impl Builder<'_> {
+    fn build(&mut self, plan: &Plan) -> Result<Tree, Failure> {
+        match plan {
+            Plan::Leaf(leaf) => {
+                let id = alloc(self.next)?;
+                self.panes.insert(id, Pane::new(id));
+                self.order.push(id);
+                if let Some(cwd) = &leaf.cwd {
+                    self.cwds.insert(id, cwd.clone());
+                }
+                Ok(Tree::Pane(id))
+            }
+            Plan::Split {
+                split,
+                first,
+                second,
+            } => Ok(Tree::Split {
+                split: *split,
+                first: Box::new(self.build(first)?),
+                second: Box::new(self.build(second)?),
+            }),
+        }
+    }
+}

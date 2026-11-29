@@ -1,6 +1,7 @@
 pub mod config;
 mod host;
 pub mod ipc;
+pub(crate) mod manifest;
 mod profile;
 
 pub use host::{COLUMNS, Event, Host, ROWS};
@@ -10,7 +11,9 @@ use protocol::{Command, Failure, Profile, Request};
 pub fn dispatch(request: Request) -> Result<Profile, Failure> {
     match request.check()? {
         Command::Capabilities => Ok(profile()),
-        Command::Start { .. }
+        Command::Status
+        | Command::Drain { .. }
+        | Command::Start { .. }
         | Command::Inspect(_)
         | Command::Describe(_)
         | Command::History { .. }
@@ -42,7 +45,9 @@ fn apply(
     use protocol::{Intent, Outcome, Status};
     match request.check()? {
         Command::Capabilities => Ok(Status::Applied(Outcome::Profile(profile()))),
-        Command::Start { .. }
+        Command::Status
+        | Command::Drain { .. }
+        | Command::Start { .. }
         | Command::Inspect(_)
         | Command::Describe(_)
         | Command::History { .. }

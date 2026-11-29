@@ -1,4 +1,5 @@
 mod queue;
+mod reconnect;
 mod runner;
 mod setup;
 
@@ -47,7 +48,14 @@ pub(crate) fn run(path: &Path, args: &Args, config: crate::config::Loaded) -> Re
             )
         })
         .and_then(|runner| match runner {
-            Some(runner) => runner.configure(config).run(&mut terminal, &stop),
+            Some(runner) => {
+                let endpoint = crate::startup::location(path, config.runtime().is_some(), false)
+                    .unwrap_or_else(|_| path.to_path_buf());
+                runner
+                    .configure(config)
+                    .endpoint(endpoint)
+                    .run(&mut terminal, &stop)
+            }
             None => Ok(()),
         });
     let restored = terminal.finish();

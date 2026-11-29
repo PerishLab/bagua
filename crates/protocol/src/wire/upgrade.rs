@@ -1,0 +1,66 @@
+use serde::{Deserialize, Serialize};
+
+pub const SCHEMA: u64 = 0x6261_6775_615f_000a;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Witness {
+    pub schema: u64,
+    pub min: u16,
+    pub release: String,
+}
+
+impl Witness {
+    pub fn current(release: impl Into<String>) -> Self {
+        Self {
+            schema: SCHEMA,
+            min: crate::VERSION,
+            release: release.into(),
+        }
+    }
+
+    pub fn compatible(&self, other: &Self) -> bool {
+        self.schema == other.schema && self.min <= crate::VERSION && other.min <= crate::VERSION
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Upgrade {
+    pub restart: bool,
+    pub handoff: bool,
+    pub manifest: bool,
+}
+
+impl Upgrade {
+    pub fn native() -> Self {
+        Self {
+            restart: cfg!(any(target_os = "linux", target_os = "windows")),
+            handoff: false,
+            manifest: cfg!(any(target_os = "linux", target_os = "windows")),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lifecycle {
+    Quiescing,
+    Restarting,
+    Handoff,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Policy {
+    Retain,
+    Omit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Diagnostics {
+    pub instance: [u8; 16],
+    pub clients: u32,
+    pub sessions: u32,
+    pub panes: u32,
+    pub draining: bool,
+}

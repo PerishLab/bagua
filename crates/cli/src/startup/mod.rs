@@ -1,4 +1,5 @@
 mod directory;
+pub(crate) mod upgrade;
 
 use crate::{
     args::{Action, Args},
@@ -22,6 +23,7 @@ pub(crate) struct Invocation {
     pub executable: PathBuf,
     pub image: protocol::wire::Image,
     pub environment: Environment,
+    pub shell: protocol::wire::Program,
 }
 
 #[locus::trace(with = crate::observation::view())]
@@ -70,19 +72,33 @@ fn adopt(connection: Connection, args: &Args, invocation: &Invocation) -> Result
     connection.bounded(Duration::from_secs(2))?;
     let mut session = Session::adopt(connection, args)?;
     if session.identity != Some(invocation.image) {
-        if !args.drift {
+        if args.strict {
             return Err(Error::endpoint(
                 "host uses a different executable file; endpoint was not replaced",
             ));
         }
-        session.drift = true;
+        let local = protocol::wire::Witness::current(env!("CARGO_PKG_VERSION"));
+        if session
+            .witness
+            .as_ref()
+            .is_some_and(|witness| witness.compatible(&local))
+        {
+            session.drift = true;
+            session.qualified = true;
+        } else if args.drift {
+            session.drift = true;
+        } else {
+            return Err(Error::endpoint(
+                "host compatibility witness is missing or incompatible; endpoint was not replaced",
+            ));
+        }
     }
     session.bounded(Duration::from_secs(10))?;
     Ok(session)
 }
 
 #[locus::trace(with = crate::observation::view(), frame = context)]
-fn start(path: &Path, config: &Loaded, invocation: &Invocation) -> Result<(), Error> {
+pub(crate) fn start(path: &Path, config: &Loaded, invocation: &Invocation) -> Result<(), Error> {
     let mut command = Command::new(&invocation.executable);
     invocation.environment.apply(&mut command);
     if let Some(source) = config.source() {

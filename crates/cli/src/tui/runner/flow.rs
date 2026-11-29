@@ -75,7 +75,10 @@ impl Runner {
             return Ok(());
         }
         let commands = match event {
-            Event::Key(key) => self.key(key),
+            Event::Key(key) => match self.relaunch(key) {
+                Some(command) => Ok(vec![command]),
+                None => self.key(key),
+            },
             Event::Paste(text) => self
                 .stage(Gesture::Input(protocol::Input::Paste(text)))
                 .map(|()| Vec::new()),
@@ -97,6 +100,24 @@ impl Runner {
             _ => return Ok(()),
         };
         self.commands(commands)
+    }
+
+    fn relaunch(&self, key: crossterm::event::KeyEvent) -> Option<Command> {
+        if key.code != crossterm::event::KeyCode::Enter || !key.modifiers.is_empty() {
+            return None;
+        }
+        if !self.app.controller() {
+            return None;
+        }
+        let pane = self.app.pending()?;
+        let base = self.program.as_ref()?;
+        Some(Command::Start {
+            pane,
+            program: Program {
+                cwd: String::new(),
+                ..base.clone()
+            },
+        })
     }
 
     fn mouse(

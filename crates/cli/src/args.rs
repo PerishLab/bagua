@@ -6,54 +6,28 @@ use clap::{Args as Group, Parser, Subcommand, ValueEnum};
     about = "A persistent terminal workspace with native local machine control and interactive clients."
 )]
 pub(crate) struct Args {
-    #[arg(long, global = true, help = "Read this explicit bagua.toml file")]
+    #[arg(long, global = true, help = "Read explicit bagua.toml")]
     pub config: Option<std::path::PathBuf>,
-    #[arg(
-        long = "no-config",
-        global = true,
-        conflicts_with = "config",
-        help = "Use defaults without reading a configuration file"
-    )]
+    #[arg(long = "no-config", global = true, conflicts_with = "config")]
     pub bare: bool,
-    #[arg(
-        long,
-        global = true,
-        help = "Emit structured capability or error output"
-    )]
+    #[arg(long, global = true, help = "Emit structured JSON output")]
     pub json: bool,
     #[arg(long, global = true, help = "Explicit absolute host socket path")]
     pub socket: Option<std::path::PathBuf>,
-    #[arg(
-        long,
-        global = true,
-        help = "Explicitly join and acquire this session for this command"
-    )]
+    #[arg(long, global = true, help = "Join and acquire this session")]
     pub control: Option<u64>,
-    #[arg(
-        long,
-        id = "observer",
-        global = true,
-        conflicts_with = "control",
-        help = "Join this session as an observer for this command"
-    )]
+    #[arg(long, id = "observer", global = true, conflicts_with = "control")]
     pub session: Option<u64>,
-    #[arg(
-        long,
-        global = true,
-        default_value_t = 1,
-        help = "First nonzero request number; explicit session setup consumes additional numbers"
-    )]
+    #[arg(long, global = true, default_value_t = 1)]
     pub request: u64,
-    #[arg(long, global = true, conflicts_with_all = ["observe", "control", "observer"], help = "Explicitly take interactive control and detach the previous client")]
+    #[arg(long, global = true, conflicts_with_all = ["observe", "control", "observer"])]
     pub take: bool,
-    #[arg(long, global = true, conflicts_with_all = ["take", "control", "observer"], help = "Enter an interactive read-only observer")]
+    #[arg(long, global = true, conflicts_with_all = ["take", "control", "observer"])]
     pub observe: bool,
-    #[arg(
-        long = "allow-host-drift",
-        global = true,
-        help = "Allow attaching to an existing host with a different executable file"
-    )]
+    #[arg(long = "allow-host-drift", global = true, conflicts_with = "strict")]
     pub drift: bool,
+    #[arg(long = "strict-image", global = true)]
+    pub strict: bool,
     #[command(subcommand)]
     pub action: Option<Action>,
 }
@@ -237,6 +211,22 @@ pub(crate) enum Action {
         text: String,
         #[arg(long)]
         paste: bool,
+    },
+    #[command(about = "Read host diagnostics")]
+    Status,
+    #[command(about = "Upgrade or warmly restart the running host")]
+    Upgrade {
+        #[arg(
+            long,
+            help = "Drain and restart the host while preserving workspace layout"
+        )]
+        restart: bool,
+        #[arg(
+            long = "resume-auto",
+            requires = "restart",
+            help = "Automatically launch default shell in restored pending panes"
+        )]
+        resume: bool,
     },
 }
 

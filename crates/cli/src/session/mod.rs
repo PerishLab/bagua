@@ -15,6 +15,15 @@ enum Output {
     Text,
 }
 
+struct Greeting {
+    actor: workspace::Id,
+    canvas: workspace::Geometry,
+    identity: Option<protocol::wire::Image>,
+    instance: Option<[u8; 16]>,
+    witness: Option<protocol::wire::Witness>,
+    upgrade: protocol::wire::Upgrade,
+}
+
 pub(crate) struct Session {
     connection: Connection,
     pub actor: workspace::Id,
@@ -22,7 +31,11 @@ pub(crate) struct Session {
     pub created: Vec<workspace::Target>,
     pub entered: Option<workspace::Id>,
     pub identity: Option<protocol::wire::Image>,
+    pub instance: Option<[u8; 16]>,
+    pub witness: Option<protocol::wire::Witness>,
+    pub upgrade: protocol::wire::Upgrade,
     pub drift: bool,
+    pub qualified: bool,
     pub next: u64,
     json: bool,
     pub scope: Option<locus::Context>,
@@ -46,25 +59,39 @@ impl Session {
         if args.request == 0 {
             return Err(Failure::Identity.into());
         }
-        let (actor, canvas, identity) = match connection.receive()? {
+        let greeting = match connection.receive()? {
             Message::Hello {
                 version: protocol::VERSION,
                 client,
                 canvas,
                 identity,
-            } => (client, canvas, identity),
+                instance,
+                witness,
+                upgrade,
+            } => Greeting {
+                actor: client,
+                canvas,
+                identity,
+                instance,
+                witness,
+                upgrade,
+            },
             _ => return Err(Failure::Version.into()),
         };
-        crate::observation::event::Scope(context.as_ref()).connection(actor);
+        crate::observation::event::Scope(context.as_ref()).connection(greeting.actor);
         Ok(Self {
             connection,
             scope: context,
-            actor,
-            canvas,
+            actor: greeting.actor,
+            canvas: greeting.canvas,
             created: Vec::new(),
             entered: None,
-            identity,
+            identity: greeting.identity,
+            instance: greeting.instance,
+            witness: greeting.witness,
+            upgrade: greeting.upgrade,
             drift: false,
+            qualified: false,
             next: args.request,
             json: args.json,
         })

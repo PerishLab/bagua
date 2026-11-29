@@ -233,6 +233,10 @@ impl Loaded {
         &self.config.workspace
     }
 
+    pub fn program(&self) -> Option<&protocol::wire::Program> {
+        self.config.program.as_ref()
+    }
+
     pub fn prefix(&self) -> &str {
         &self.config.client.prefix
     }

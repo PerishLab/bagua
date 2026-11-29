@@ -30,6 +30,25 @@ impl Session {
         }
     }
 
+    pub(crate) fn restored(
+        id: Id,
+        saved: &crate::Saved,
+        windows: BTreeMap<Id, Window>,
+        selected: Option<Id>,
+    ) -> Self {
+        Self {
+            id,
+            name: saved.name.clone(),
+            control: Control::default(),
+            sizing: saved.sizing,
+            clients: BTreeMap::new(),
+            windows,
+            selected,
+            header: saved.header,
+            edge: saved.edge,
+        }
+    }
+
     pub fn id(&self) -> Id {
         self.id
     }
