@@ -9,9 +9,9 @@ mod link;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod service;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod socket;
+pub(crate) mod socket;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-mod windows;
+pub(crate) mod windows;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use connection::Connection;

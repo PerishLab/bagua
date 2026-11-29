@@ -10,7 +10,7 @@ mod session;
 pub use control::{Control, Failure};
 pub use geometry::{Canvas, Edge, Geometry, Sizing};
 pub use identity::{Id, Target};
-pub use manifest::{FORMAT, Leaf, Manifest, Plan, Saved, Tab};
+pub use manifest::{FORMAT, Keeper, Leaf, Manifest, Plan, Saved, Tab};
 pub use names::valid;
 pub use session::Session;
 

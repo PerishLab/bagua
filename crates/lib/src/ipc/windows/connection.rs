@@ -41,13 +41,19 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub fn channel(self) -> io::Result<super::Channel> {
-        let handle = self
-            .handle
+    fn take(self) -> io::Result<Handle> {
+        self.handle
             .into_inner()
             .map_err(|_| io::Error::other("connection lock poisoned"))?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "connection closed"))?;
-        super::Channel::new(handle)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "connection closed"))
+    }
+
+    pub(crate) fn duplex(self) -> io::Result<super::duplex::Duplex> {
+        super::duplex::Duplex::new(self.take()?)
+    }
+
+    pub fn channel(self) -> io::Result<super::Channel> {
+        super::Channel::new(self.take()?)
     }
 
     pub fn connect(path: &Path) -> io::Result<Self> {

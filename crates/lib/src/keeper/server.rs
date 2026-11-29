@@ -1,0 +1,287 @@
+use super::{codec::Pipe, ring::Ring};
+use protocol::wire::{Fault, keeper};
+use pty::{CHUNK, Process, Size, Transfer};
+use std::{
+    collections::VecDeque,
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::ipc::socket::{Socket, peer};
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+use crate::ipc::windows::{duplex::Duplex, socket::Socket};
+
+pub fn serve(path: &Path, pane: u64, instance: [u8; 16], launch: pty::Launch) -> io::Result<()> {
+    let socket = Socket::bind(path)?;
+    let process = Process::spawn(launch).map_err(|error| io::Error::other(fault(error).message))?;
+    let mut server = Server {
+        socket,
+        process,
+        pane,
+        instance,
+        ring: Ring::default(),
+        link: None,
+        input: VecDeque::new(),
+        eof: false,
+        exit: None,
+        terminating: false,
+        drain: None,
+    };
+    while server.step()? {
+        server.wait();
+    }
+    Ok(())
+}
+
+struct Server {
+    socket: Socket,
+    process: Process,
+    pane: u64,
+    instance: [u8; 16],
+    ring: Ring,
+    link: Option<Pipe>,
+    input: VecDeque<Vec<u8>>,
+    eof: bool,
+    exit: Option<pty::Exit>,
+    terminating: bool,
+    drain: Option<Instant>,
+}
+
+impl Server {
+    fn step(&mut self) -> io::Result<bool> {
+        self.accept()?;
+        self.pump();
+        self.requests();
+        self.write();
+        self.observe();
+        self.flush();
+        if self.exit.is_none() || (!self.eof && !self.terminating) {
+            return Ok(true);
+        }
+        let deadline = self
+            .drain
+            .get_or_insert_with(|| Instant::now() + Duration::from_secs(2));
+        let pending = self.link.as_ref().is_some_and(|link| !link.idle());
+        Ok(Instant::now() < *deadline && pending)
+    }
+
+    fn emit(&mut self, event: keeper::Event) {
+        if let Some(link) = &mut self.link {
+            let _ = link.send(&event);
+        }
+    }
+
+    fn accept(&mut self) -> io::Result<()> {
+        let Some(mut link) = accept(&mut self.socket)? else {
+            return Ok(());
+        };
+        let hello = keeper::Event::Hello {
+            version: keeper::VERSION,
+            capabilities: keeper::Capability::current(),
+            pane: self.pane,
+            instance: self.instance,
+            pid: self.process.id(),
+            exited: self.exit.map(convert),
+        };
+        let _ = link.send(&hello);
+        if !self.ring.empty() {
+            let _ = link.send(&keeper::Event::Output(self.ring.snapshot()));
+        }
+        if self.eof {
+            let _ = link.send(&keeper::Event::Eof);
+        }
+        if let Some(exit) = self.exit {
+            let _ = link.send(&keeper::Event::Exit(convert(exit)));
+        }
+        self.link = Some(link);
+        Ok(())
+    }
+
+    fn pump(&mut self) {
+        if self.eof {
+            return;
+        }
+        let mut buf = [0u8; CHUNK];
+        for _ in 0..16 {
+            match self.process.read(&mut buf) {
+                Ok(Transfer::Bytes(count)) => {
+                    let chunk = &buf[..count];
+                    self.ring.push(chunk);
+                    self.emit(keeper::Event::Output(chunk.to_vec()));
+                }
+                Ok(Transfer::Pending) => break,
+                Ok(Transfer::Eof) => {
+                    self.eof = true;
+                    self.emit(keeper::Event::Eof);
+                    break;
+                }
+                Err(error) => {
+                    self.emit(keeper::Event::Fault(fault(error)));
+                    break;
+                }
+            }
+        }
+    }
+
+    fn requests(&mut self) {
+        let mut items = Vec::new();
+        if let Some(link) = &mut self.link {
+            while let Ok(Some(request)) = link.next::<keeper::Request>() {
+                items.push(request);
+            }
+            if link.closed() {
+                self.link = None;
+            }
+        }
+        for request in items {
+            self.handle(request);
+        }
+    }
+
+    fn handle(&mut self, request: keeper::Request) {
+        match request {
+            keeper::Request::Input(bytes) if !bytes.is_empty() && !self.terminating => {
+                self.input.push_back(bytes);
+            }
+            keeper::Request::Input(_) => {}
+            keeper::Request::Resize { columns, rows } => {
+                if let Some(size) = Size::new(columns, rows)
+                    && let Err(error) = self.process.resize(size)
+                {
+                    self.emit(keeper::Event::Fault(fault(error)));
+                }
+            }
+            keeper::Request::Context => {
+                let result = self
+                    .process
+                    .context()
+                    .map_err(fault)
+                    .and_then(crate::host::context::translate);
+                self.emit(keeper::Event::Context(result));
+            }
+            keeper::Request::Terminate => {
+                self.terminating = true;
+                self.input.clear();
+                if let Err(error) = self.process.retire() {
+                    self.emit(keeper::Event::Fault(fault(error)));
+                }
+            }
+        }
+    }
+
+    fn write(&mut self) {
+        while let Some(front) = self.input.front_mut() {
+            match self.process.write(front) {
+                Ok(Transfer::Bytes(count)) if count >= front.len() => {
+                    self.input.pop_front();
+                }
+                Ok(Transfer::Bytes(count)) => {
+                    front.drain(..count);
+                }
+                Ok(Transfer::Pending) => break,
+                Ok(Transfer::Eof) => {
+                    self.input.clear();
+                    break;
+                }
+                Err(error) => {
+                    self.input.clear();
+                    self.emit(keeper::Event::Fault(fault(error)));
+                    break;
+                }
+            }
+        }
+    }
+
+    fn observe(&mut self) {
+        match self.process.observe() {
+            Ok(Some(exit)) if self.exit.is_none() => {
+                self.exit = Some(exit);
+                self.emit(keeper::Event::Exit(convert(exit)));
+            }
+            Ok(_) => {}
+            Err(error) => self.emit(keeper::Event::Fault(fault(error))),
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some(link) = &mut self.link {
+            let open = link.flush().unwrap_or(false) && !link.closed();
+            if !open {
+                self.link = None;
+            }
+        }
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn wait(&self) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    fn ready(&self, writing: bool) -> bool {
+        if self.socket.ready() || self.process.readable() {
+            return true;
+        }
+        (writing && self.process.writable()) || self.link.as_ref().is_some_and(Pipe::ready)
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    fn wait(&self) {
+        use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
+        let writing = !self.input.is_empty();
+        if self.ready(writing) {
+            return;
+        }
+        let mut events = Vec::new();
+        if let Some(event) = self.socket.event() {
+            events.push(event);
+        }
+        if let Some(link) = &self.link {
+            link.events(&mut events);
+        }
+        self.process.events(&mut events, writing);
+        if events.is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+            return;
+        }
+        unsafe {
+            WaitForMultipleObjects(events.len() as u32, events.as_ptr(), 0, 20);
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn accept(socket: &mut Socket) -> io::Result<Option<Pipe>> {
+    match socket.listener.accept() {
+        Ok((stream, _)) => {
+            if peer(&stream).is_err() {
+                return Ok(None);
+            }
+            Ok(Some(Pipe::stream(stream)?))
+        }
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn accept(socket: &mut Socket) -> io::Result<Option<Pipe>> {
+    let Some(handle) = socket.accept()? else {
+        return Ok(None);
+    };
+    Ok(Some(Pipe::duplex(Duplex::new(handle)?)))
+}
+
+fn convert(exit: pty::Exit) -> keeper::Exit {
+    keeper::Exit {
+        code: exit.code,
+        signal: exit.signal,
+    }
+}
+
+fn fault(error: pty::Failure) -> Fault {
+    crate::host::effects::fault(error)
+}

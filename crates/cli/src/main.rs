@@ -76,6 +76,24 @@ fn main() -> ExitCode {
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))]
+    if let args::Action::Keeper {
+        socket,
+        pane,
+        stamp,
+    } = args.selected()
+    {
+        return match serve::keeper(socket, *pane, stamp) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                report(error, args.json, args.request);
+                ExitCode::from(2)
+            }
+        };
+    }
+    #[cfg(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     let mut observation = None;
     let result = config::load(&args, &|name| std::env::var_os(name)).and_then(|mut config| {
         config.apply(&mut args);

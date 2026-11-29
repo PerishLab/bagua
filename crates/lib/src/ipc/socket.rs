@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) struct Socket {
+pub(crate) struct Socket {
     pub listener: UnixListener,
     path: PathBuf,
     device: u64,
@@ -47,7 +47,7 @@ fn owned(metadata: &fs::Metadata) -> bool {
         && metadata.mode() & 0o077 == 0
 }
 
-pub(super) fn peer(stream: &UnixStream) -> io::Result<()> {
+pub(crate) fn peer(stream: &UnixStream) -> io::Result<()> {
     let credentials = rustix::net::sockopt::socket_peercred(stream)?;
     if credentials.uid != rustix::process::geteuid() {
         return Err(io::Error::other("socket peer belongs to another user"));

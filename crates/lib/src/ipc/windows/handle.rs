@@ -16,7 +16,7 @@ use windows_sys::Win32::{
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
 
-pub(super) struct Handle(HANDLE);
+pub(crate) struct Handle(HANDLE);
 
 unsafe impl Send for Handle {}
 unsafe impl Sync for Handle {}

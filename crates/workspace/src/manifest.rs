@@ -43,10 +43,19 @@ pub enum Plan {
     },
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Keeper {
+    pub path: String,
+    pub instance: [u8; 16],
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Leaf {
     pub cwd: Option<String>,
+    #[serde(default)]
+    pub keeper: Option<Keeper>,
 }
 
 impl Manifest {
@@ -54,12 +63,12 @@ impl Manifest {
         world: &World,
         instance: [u8; 16],
         expires: u64,
-        cwds: &BTreeMap<Id, String>,
+        leaves: &BTreeMap<Id, Leaf>,
     ) -> Self {
         let sessions = world
             .snapshot()
             .sessions()
-            .map(|session| save(session, cwds))
+            .map(|session| save(session, leaves))
             .collect();
         Self {
             version: FORMAT,
@@ -109,10 +118,10 @@ impl Manifest {
         Ok(())
     }
 
-    pub fn restore(&self, now: u64) -> Result<(World, BTreeMap<Id, String>), Failure> {
+    pub fn restore(&self, now: u64) -> Result<(World, BTreeMap<Id, Leaf>), Failure> {
         self.validate(now)?;
         let mut world = World::default();
-        let mut cwds = BTreeMap::new();
+        let mut leaves = BTreeMap::new();
         let mut next = 1u64;
         for saved in &self.sessions {
             let sid = alloc(&mut next)?;
@@ -127,7 +136,7 @@ impl Manifest {
                     next: &mut next,
                     panes: BTreeMap::new(),
                     order: Vec::new(),
-                    cwds: &mut cwds,
+                    leaves: &mut leaves,
                 };
                 let tree = builder.build(&tab.layout)?;
                 let focus = *builder.order.get(tab.focus).ok_or(Failure::State)?;
@@ -145,7 +154,7 @@ impl Manifest {
         }
         world.revision = 1;
         world.seed(next);
-        Ok((world, cwds))
+        Ok((world, leaves))
     }
 }
 
@@ -155,7 +164,7 @@ fn alloc(next: &mut u64) -> Result<Id, Failure> {
     Ok(id)
 }
 
-fn save(session: &Session, cwds: &BTreeMap<Id, String>) -> Saved {
+fn save(session: &Session, leaves: &BTreeMap<Id, Leaf>) -> Saved {
     let list: Vec<&Window> = session.windows().collect();
     let selected = session
         .selected()
@@ -165,7 +174,7 @@ fn save(session: &Session, cwds: &BTreeMap<Id, String>) -> Saved {
         .into_iter()
         .map(|window| {
             let mut order = Vec::new();
-            let layout = encode(window.tree(), cwds, &mut order);
+            let layout = encode(window.tree(), leaves, &mut order);
             let focus = order
                 .iter()
                 .position(|id| *id == window.focus())
@@ -188,13 +197,11 @@ fn save(session: &Session, cwds: &BTreeMap<Id, String>) -> Saved {
     }
 }
 
-fn encode(tree: &Tree, cwds: &BTreeMap<Id, String>, order: &mut Vec<Id>) -> Plan {
+fn encode(tree: &Tree, leaves: &BTreeMap<Id, Leaf>, order: &mut Vec<Id>) -> Plan {
     match tree {
         Tree::Pane(id) => {
             order.push(*id);
-            Plan::Leaf(Leaf {
-                cwd: cwds.get(id).cloned(),
-            })
+            Plan::Leaf(leaves.get(id).cloned().unwrap_or_default())
         }
         Tree::Split {
             split,
@@ -202,8 +209,8 @@ fn encode(tree: &Tree, cwds: &BTreeMap<Id, String>, order: &mut Vec<Id>) -> Plan
             second,
         } => Plan::Split {
             split: *split,
-            first: Box::new(encode(first, cwds, order)),
-            second: Box::new(encode(second, cwds, order)),
+            first: Box::new(encode(first, leaves, order)),
+            second: Box::new(encode(second, leaves, order)),
         },
     }
 }
@@ -221,7 +228,7 @@ struct Builder<'a> {
     next: &'a mut u64,
     panes: BTreeMap<Id, Pane>,
     order: Vec<Id>,
-    cwds: &'a mut BTreeMap<Id, String>,
+    leaves: &'a mut BTreeMap<Id, Leaf>,
 }
 
 impl Builder<'_> {
@@ -231,8 +238,8 @@ impl Builder<'_> {
                 let id = alloc(self.next)?;
                 self.panes.insert(id, Pane::new(id));
                 self.order.push(id);
-                if let Some(cwd) = &leaf.cwd {
-                    self.cwds.insert(id, cwd.clone());
+                if leaf.cwd.is_some() || leaf.keeper.is_some() {
+                    self.leaves.insert(id, leaf.clone());
                 }
                 Ok(Tree::Pane(id))
             }

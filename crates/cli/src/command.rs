@@ -13,6 +13,7 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
         | Action::Open { .. }
         | Action::Connect { .. }
         | Action::Serve { .. }
+        | Action::Keeper { .. }
         | Action::Upgrade { .. }
         | Action::Control => {
             return Err(Failure::Unavailable);

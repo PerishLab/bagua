@@ -19,6 +19,10 @@ impl Connection {
         super::Channel::new(self.stream)
     }
 
+    pub(crate) fn stream(self) -> UnixStream {
+        self.stream
+    }
+
     pub fn connect(path: &Path) -> io::Result<Self> {
         super::socket::namespace(path)?;
         let stream = UnixStream::connect(path)?;

@@ -57,31 +57,31 @@ impl Host {
         }
         self.reply(actor, request, Ok(Status::Admitted))?;
         let size = pty::Size::new(extent.width(), extent.height()).unwrap();
-        let mut environment: Vec<(std::ffi::OsString, std::ffi::OsString)> = program
-            .environment
-            .into_iter()
-            .filter(|(key, _)| !reserved(key))
-            .map(|(k, v)| (k.into(), v.into()))
-            .collect();
-        if let Some(socket) = &self.socket {
-            environment.push(("BAGUA_SOCKET".into(), socket.as_os_str().into()));
-        }
-        environment.push(("BAGUA_SESSION".into(), session.value().to_string().into()));
-        environment.push(("BAGUA_WINDOW".into(), window.value().to_string().into()));
-        environment.push(("BAGUA_PANE".into(), id.value().to_string().into()));
         let cwd = if program.cwd.is_empty() {
             self.saved.get(&id).cloned().unwrap_or_default()
         } else {
             program.cwd
         };
-        let mut launch = pty::Launch::new(
-            program.executable.into(),
-            cwd.clone().into(),
-            radicula_process::Environment::new(environment),
-            size,
-        );
-        launch.args = program.args.into_iter().map(Into::into).collect();
-        match pty::Process::spawn(launch) {
+        let mut environment: std::collections::BTreeMap<String, String> = program
+            .environment
+            .into_iter()
+            .filter(|(key, _)| !reserved(key))
+            .collect();
+        if let Some(socket) = &self.socket
+            && let Some(text) = socket.to_str()
+        {
+            environment.insert("BAGUA_SOCKET".into(), text.into());
+        }
+        environment.insert("BAGUA_SESSION".into(), session.value().to_string());
+        environment.insert("BAGUA_WINDOW".into(), window.value().to_string());
+        environment.insert("BAGUA_PANE".into(), id.value().to_string());
+        let prepared = Program {
+            executable: program.executable,
+            args: program.args,
+            cwd: cwd.clone(),
+            environment,
+        };
+        match self.spawn(id, &prepared, size) {
             Ok(process) => {
                 self.saved.insert(id, cwd);
                 self.panes.get_mut(&id).unwrap().process = Some(process);
@@ -89,14 +89,41 @@ impl Host {
                 self.emit(super::Event::Start(id));
                 self.complete(actor, request, Ok(()))
             }
-            Err(error) => {
-                let fault = super::effects::fault(error);
+            Err(fault) => {
                 self.panes.get_mut(&id).unwrap().fault = Some(fault.clone());
                 self.world.observe(id, State::Failed)?;
                 self.emit(super::Event::Fault(id));
                 self.complete(actor, request, Err(fault))
             }
         }
+    }
+
+    fn spawn(
+        &self,
+        id: Id,
+        program: &Program,
+        size: pty::Size,
+    ) -> Result<crate::keeper::Runner, protocol::wire::Fault> {
+        if let (Some(exe), Some(socket)) = (&self.keeper, &self.socket) {
+            let spec = crate::keeper::launch(program, size);
+            return crate::keeper::Client::spawn(exe, socket, id, &spec)
+                .map(crate::keeper::Runner::Kept);
+        }
+        let environment: Vec<_> = program
+            .environment
+            .iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let mut launch = pty::Launch::new(
+            program.executable.clone().into(),
+            program.cwd.clone().into(),
+            radicula_process::Environment::new(environment),
+            size,
+        );
+        launch.args = program.args.iter().map(Into::into).collect();
+        pty::Process::spawn(launch)
+            .map(crate::keeper::Runner::Direct)
+            .map_err(super::effects::fault)
     }
 
     fn status(&mut self, actor: Id, request: u64) -> Result<(), Failure> {
@@ -118,22 +145,42 @@ impl Host {
         request: u64,
         policy: Option<protocol::wire::Policy>,
     ) -> Result<(), Failure> {
+        let mut handoff = false;
         if policy == Some(protocol::wire::Policy::Retain)
             && let Some(socket) = &self.socket
         {
             let expires = crate::manifest::now().saturating_add(crate::manifest::TTL);
+            let mut leaves = std::collections::BTreeMap::new();
+            for (id, pane) in &self.panes {
+                let keeper = pane
+                    .process
+                    .as_ref()
+                    .and_then(crate::keeper::Runner::record);
+                let cwd = self.saved.get(id).cloned();
+                if cwd.is_some() || keeper.is_some() {
+                    leaves.insert(*id, workspace::Leaf { cwd, keeper });
+                }
+            }
             let manifest =
-                workspace::Manifest::capture(&self.world, self.instance, expires, &self.saved);
+                workspace::Manifest::capture(&self.world, self.instance, expires, &leaves);
             crate::manifest::save(socket, &manifest).map_err(|_| Failure::Native)?;
+            for pane in self.panes.values_mut() {
+                if matches!(pane.process, Some(crate::keeper::Runner::Kept(_))) {
+                    pane.process = None;
+                    handoff = true;
+                }
+            }
         }
         self.draining = true;
+        let phase = if handoff {
+            protocol::wire::Lifecycle::Handoff
+        } else {
+            protocol::wire::Lifecycle::Restarting
+        };
         let peers: Vec<Id> = self.clients.keys().copied().collect();
         for peer in peers {
             if peer != actor {
-                let _ = self.deliver(
-                    peer,
-                    Message::Lifecycle(protocol::wire::Lifecycle::Restarting),
-                );
+                let _ = self.deliver(peer, Message::Lifecycle(phase));
             }
         }
         self.shutdown(actor, request)

@@ -49,12 +49,21 @@ fn roundtrip() {
             },
         )
         .unwrap();
-    let mut cwds = BTreeMap::new();
-    cwds.insert(created.pane, r"C:\work\alpha".into());
-    let manifest = Manifest::capture(&world, [7; 16], 1000, &cwds);
+    let mut leaves = BTreeMap::new();
+    leaves.insert(
+        created.pane,
+        workspace::Leaf {
+            cwd: Some(r"C:\work\alpha".into()),
+            keeper: Some(workspace::Keeper {
+                path: r"C:\work\pane-3.sock".into(),
+                instance: [9; 16],
+            }),
+        },
+    );
+    let manifest = Manifest::capture(&world, [7; 16], 1000, &leaves);
     assert_eq!(manifest.version, FORMAT);
     assert!(manifest.validate(1001).is_err());
-    let (restored, paths) = manifest.restore(999).unwrap();
+    let (restored, meta) = manifest.restore(999).unwrap();
     let snap = restored.snapshot();
     let session = snap.sessions().next().unwrap();
     assert_eq!(session.name(), "work");
@@ -64,5 +73,11 @@ fn roundtrip() {
     let window = session.windows().next().unwrap();
     assert_eq!(window.panes().count(), 2);
     assert!(window.panes().all(|p| p.state() == State::Pending));
-    assert!(paths.values().any(|p| p == r"C:\work\alpha"));
+    assert!(meta.values().any(|leaf| {
+        leaf.cwd.as_deref() == Some(r"C:\work\alpha")
+            && leaf
+                .keeper
+                .as_ref()
+                .is_some_and(|k| k.instance == [9; 16] && k.path == r"C:\work\pane-3.sock")
+    }));
 }
