@@ -108,7 +108,7 @@ pub(crate) fn listen() -> Result<(Signals, Arc<AtomicBool>), Error> {
 pub(crate) fn run(
     path: &Path,
     history: bagua::config::History,
-    identity: protocol::wire::Image,
+    invocation: &crate::startup::Invocation,
     orphan: bool,
 ) -> Result<(), Error> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -118,7 +118,8 @@ pub(crate) fn run(
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     let _ = orphan;
     let (_signals, stop) = listen()?;
-    let mut service = bagua::ipc::Service::identified(path, history, Some(identity))?;
+    let mut service = bagua::ipc::Service::identified(path, history, Some(invocation.image))?;
+    service.keeper(invocation.executable.clone());
     crate::observation::host(&mut service, context.as_ref());
     crate::observation::event::Scope(context.as_ref())
         .service(crate::observation::event::Service::Listen);
@@ -126,5 +127,16 @@ pub(crate) fn run(
     crate::observation::event::Scope(context.as_ref())
         .service(crate::observation::event::Service::Stop(result.is_ok()));
     result?;
+    Ok(())
+}
+
+pub(crate) fn keeper(socket: &Path, pane: u64, stamp: &str) -> Result<(), Error> {
+    let instance = bagua::keeper::parse(stamp).ok_or(protocol::Failure::Payload)?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes)?;
+    let spec: protocol::wire::keeper::Launch =
+        serde_json::from_slice(&bytes).map_err(|_| protocol::Failure::Payload)?;
+    let launch = bagua::keeper::prepare(spec).ok_or(protocol::Failure::Payload)?;
+    bagua::keeper::serve(socket, pane, instance, launch)?;
     Ok(())
 }

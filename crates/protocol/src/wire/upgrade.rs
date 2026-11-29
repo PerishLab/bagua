@@ -36,7 +36,7 @@ impl Upgrade {
     pub fn native() -> Self {
         Self {
             restart: cfg!(any(target_os = "linux", target_os = "windows")),
-            handoff: false,
+            handoff: cfg!(any(target_os = "linux", target_os = "windows")),
             manifest: cfg!(any(target_os = "linux", target_os = "windows")),
         }
     }

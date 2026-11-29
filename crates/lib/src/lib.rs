@@ -1,6 +1,7 @@
 pub mod config;
 mod host;
 pub mod ipc;
+pub mod keeper;
 pub(crate) mod manifest;
 mod profile;
 

@@ -116,7 +116,6 @@ impl Pane {
                 self.retiring = true;
                 self.cancel(&mut completed);
                 if let Err(error) = self.process.as_mut().unwrap().retire() {
-                    let error = super::effects::fault(error);
                     self.cleanup = Some(error.clone());
                     self.fault = Some(error);
                 }
@@ -135,7 +134,6 @@ impl Pane {
             }
             Ok(None) => {}
             Err(error) => {
-                let error = super::effects::fault(error);
                 if self.retiring {
                     self.cleanup = Some(error.clone());
                 }
@@ -169,7 +167,7 @@ impl Pane {
             Ok(Transfer::Pending) => {}
             other => {
                 let error = match other {
-                    Err(error) => super::effects::fault(error),
+                    Err(error) => error,
                     _ => Failure::Native.into(),
                 };
                 let write = self.input.pop_front().unwrap();
@@ -191,7 +189,7 @@ impl Pane {
             Ok(Transfer::Pending) => {}
             other => {
                 self.fault = Some(match other {
-                    Err(error) => super::effects::fault(error),
+                    Err(error) => error,
                     _ => Failure::Native.into(),
                 });
                 self.reported = false;
@@ -207,13 +205,7 @@ impl Pane {
             if self.eof || self.replies.len() > 65_536 {
                 return Ok(());
             }
-            match self
-                .process
-                .as_mut()
-                .unwrap()
-                .read(&mut bytes)
-                .map_err(super::effects::fault)?
-            {
+            match self.process.as_mut().unwrap().read(&mut bytes)? {
                 Transfer::Bytes(count) => {
                     let report = self
                         .engine

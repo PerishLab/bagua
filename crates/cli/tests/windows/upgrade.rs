@@ -1,75 +1,38 @@
 use crate::{job, peer};
 use bagua::ipc::Connection;
-use protocol::{Command, Request, wire::Message};
+use protocol::wire::Message;
 use pty::Size;
 use std::{
-    fs,
-    process::{Command as Exec, Stdio},
+    process::Command as Exec,
     time::{Duration, Instant},
 };
 
 #[test]
 fn upgrade() {
     let home = tempfile::tempdir().unwrap();
-    let runtime = home.path().join("bagua").join("runtime");
-    fs::create_dir_all(&runtime).unwrap();
-    bagua::ipc::secure(&runtime).unwrap();
-    let socket = runtime.join("host.sock");
-    let mut host = Exec::new(env!("CARGO_BIN_EXE_bagua"))
-        .args(["--no-config", "--socket"])
-        .arg(&socket)
-        .args(["serve", "--orphan"])
-        .env("LOCALAPPDATA", home.path())
-        .env("USERPROFILE", home.path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut connection = loop {
-        match Connection::connect(&socket) {
-            Ok(connection) => break connection,
-            Err(_) => {
-                assert!(Instant::now() < deadline, "host did not bind");
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        }
-    };
-    let before = match connection.receive().unwrap() {
-        Message::Hello { instance, .. } => instance,
-        other => panic!("unexpected greeting: {other:?}"),
-    };
-    connection
-        .send(&Request::new(Command::create(80, 24).unwrap()))
-        .unwrap();
-    let _ = connection.receive().unwrap();
-    let refused = Exec::new(env!("CARGO_BIN_EXE_bagua"))
-        .args(["--no-config", "--socket"])
-        .arg(&socket)
-        .arg("upgrade")
-        .env("LOCALAPPDATA", home.path())
-        .env("USERPROFILE", home.path())
-        .output()
-        .unwrap();
-    assert!(!refused.status.success());
-    let mut shell = peer::Peer::launch(
-        home.path(),
-        peer::comspec().into(),
-        &["/D", "/Q"],
-        Size::new(120, 30).unwrap(),
-    );
+    let size = Size::new(120, 30).unwrap();
+    let socket = home.path().join("bagua").join("runtime").join("host.sock");
+    let (_login, mut first) = job::session(home.path(), size);
+    first.until("PS ");
+    first.send(b"$saved = 777; Write-Output ($saved + 1)\r");
+    first.until("778");
+    let before = instance(&socket);
+    first.send(b"\x07d");
+    assert_eq!(first.finish(), 0);
+
+    let mut shell = peer::Peer::launch(home.path(), peer::comspec().into(), &["/D", "/Q"], size);
     let _permit = job::permit(shell.id());
     let exe = env!("CARGO_BIN_EXE_bagua");
     shell.send(
         format!(
-            "\"{exe}\" --no-config --socket \"{}\" upgrade --restart & exit\r",
+            "\"{exe}\" --no-config --socket \"{}\" upgrade & exit\r",
             socket.display()
         )
         .as_bytes(),
     );
     shell.until("Host restarted; restored 1 session(s)");
     assert_eq!(shell.finish(), 0);
+
     let status = Exec::new(exe)
         .args(["--no-config", "--socket"])
         .arg(&socket)
@@ -87,6 +50,33 @@ fn upgrade() {
         .unwrap_or_else(|| panic!("missing status payload in {text:?}"));
     assert_ne!(state["instance"], serde_json::to_value(before).unwrap());
     assert_eq!(state["sessions"], 1);
-    let _ = host.wait();
+
+    let mut next = peer::Peer::spawn(
+        home.path(),
+        &["--no-config", "enter", "--existing", "work"],
+        size,
+    );
+    next.until("778");
+    next.send(b"Write-Output ($saved + 2)\r");
+    next.until("779");
+    next.send(b"\x07d");
+    assert_eq!(next.finish(), 0);
     peer::shutdown(&socket);
+}
+
+fn instance(socket: &std::path::Path) -> Option<[u8; 16]> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut conn = loop {
+        match Connection::connect(socket) {
+            Ok(conn) => break conn,
+            Err(_) => {
+                assert!(Instant::now() < deadline, "host did not bind");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    };
+    match conn.receive().unwrap() {
+        Message::Hello { instance, .. } => instance,
+        other => panic!("unexpected greeting: {other:?}"),
+    }
 }

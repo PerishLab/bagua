@@ -47,12 +47,8 @@ pub(crate) fn execute(args: &Args, config: crate::config::Loaded) -> Result<(), 
         }
         if let Action::Serve { orphan } = args.selected() {
             let path = crate::startup::location(path, config.runtime().is_some(), true)?;
-            let identity = config
-                .invocation
-                .as_ref()
-                .ok_or(Failure::Unavailable)?
-                .image;
-            return crate::serve::run(&path, config.history(), identity, *orphan);
+            let invocation = config.invocation.as_ref().ok_or(Failure::Unavailable)?;
+            return crate::serve::run(&path, config.history(), invocation, *orphan);
         }
         let resolved = crate::startup::location(path, config.runtime().is_some(), false)?;
         let mut remote = crate::session::Session::connect(&resolved, args)?;

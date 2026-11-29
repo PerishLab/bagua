@@ -12,7 +12,7 @@ pub(super) struct Write {
 
 pub(super) struct Pane {
     pub engine: Engine,
-    pub process: Option<pty::Process>,
+    pub process: Option<crate::keeper::Runner>,
     pub input: VecDeque<Write>,
     pub replies: VecDeque<u8>,
     pub eof: bool,

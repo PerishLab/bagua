@@ -2,6 +2,7 @@ mod codec;
 mod context;
 mod history;
 mod image;
+pub mod keeper;
 mod screen;
 mod upgrade;
 

@@ -45,7 +45,7 @@ impl Slot {
     }
 }
 
-pub(super) struct Duplex {
+pub(crate) struct Duplex {
     handle: Handle,
     incoming: Box<Slot>,
     outgoing: Box<Slot>,

@@ -49,14 +49,12 @@ struct Upgrader<'a> {
 impl Upgrader<'_> {
     fn execute(&self, options: Options) -> Result<(), Error> {
         let mut current = self.connect()?;
-        if !options.restart {
-            if !current.upgrade.handoff {
-                return Err(Error::endpoint(
-                    "live handoff is not available on this platform; rerun with --restart",
-                ));
-            }
-            return Err(Failure::Unavailable.into());
+        if !options.restart && !current.upgrade.handoff {
+            return Err(Error::endpoint(
+                "live handoff is not available on this platform; rerun with --restart",
+            ));
         }
+        let handoff = current.upgrade.handoff;
         let previous = current.instance;
         current.call(
             Command::Drain {
@@ -86,6 +84,7 @@ impl Upgrader<'_> {
                 "{}",
                 serde_json::json!({
                     "restarted": true,
+                    "handoff": handoff,
                     "sessions": sessions,
                     "panes": panes,
                     "resumed": resumed,

@@ -57,6 +57,10 @@ impl Service {
         self.host.events(observer);
     }
 
+    pub fn keeper(&mut self, executable: std::path::PathBuf) {
+        self.host.keeper(executable);
+    }
+
     pub fn run(&mut self, stop: &AtomicBool) -> io::Result<()> {
         while self.step(stop)? {
             self.wait();

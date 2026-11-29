@@ -27,24 +27,27 @@ impl Host {
         }
     }
 
-    fn context(&self, pane: Id) -> Result<Context, Fault> {
+    fn context(&mut self, pane: Id) -> Result<Context, Fault> {
         let process = self
             .panes
-            .get(&pane)
-            .and_then(|pane| pane.process.as_ref())
+            .get_mut(&pane)
+            .and_then(|pane| pane.process.as_mut())
             .ok_or_else(|| Fault::from(Failure::Unavailable))?;
-        let state = process.context().map_err(super::effects::fault)?;
-        let cwd = state
-            .cwd
-            .into_os_string()
-            .into_string()
-            .map_err(|_| Fault::from(Failure::Payload))?;
-        Ok(Context {
-            pid: state.pid,
-            session: state.session,
-            started: state.started,
-            command: state.command,
-            cwd,
-        })
+        process.context()
     }
+}
+
+pub(crate) fn translate(state: pty::Context) -> Result<Context, Fault> {
+    let cwd = state
+        .cwd
+        .into_os_string()
+        .into_string()
+        .map_err(|_| Fault::from(Failure::Payload))?;
+    Ok(Context {
+        pid: state.pid,
+        session: state.session,
+        started: state.started,
+        command: state.command,
+        cwd,
+    })
 }

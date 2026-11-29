@@ -79,11 +79,10 @@ impl Host {
                 continue;
             }
             pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
-            if let Some(process) = &pane.process
+            if let Some(process) = &mut pane.process
                 && let Err(error) =
                     process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())
             {
-                let error = fault(error);
                 pane.fault = Some(error.clone());
                 pane.reported = false;
                 result = Some(error);
@@ -92,14 +91,13 @@ impl Host {
         Ok(result)
     }
 
-    fn retire(&mut self, ids: &[Id]) {
+    pub(super) fn retire(&mut self, ids: &[Id]) {
         for id in ids {
             if let Some(pane) = self.panes.get_mut(id) {
                 pane.retiring = true;
                 if let Some(process) = &mut pane.process
                     && let Err(error) = process.retire()
                 {
-                    let error = fault(error);
                     pane.cleanup = Some(error.clone());
                     pane.fault = Some(error);
                 }
@@ -219,7 +217,7 @@ fn validate(
     Ok(())
 }
 
-pub(super) fn fault(error: pty::Failure) -> Fault {
+pub(crate) fn fault(error: pty::Failure) -> Fault {
     Fault {
         code: error.code().into(),
         message: error.to_string().chars().take(512).collect(),

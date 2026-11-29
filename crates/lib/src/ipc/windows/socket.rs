@@ -48,7 +48,7 @@ impl Pending {
     }
 }
 
-pub(super) struct Socket {
+pub(crate) struct Socket {
     _marker: Handle,
     listener: Handle,
     pending: Box<Pending>,

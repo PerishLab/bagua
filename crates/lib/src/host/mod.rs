@@ -1,7 +1,7 @@
 mod action;
 mod client;
-mod context;
-mod effects;
+pub(crate) mod context;
+pub(crate) mod effects;
 mod history;
 mod input;
 mod pane;
@@ -50,6 +50,7 @@ pub struct Host {
     history: crate::config::History,
     identity: Option<protocol::wire::Image>,
     socket: Option<std::path::PathBuf>,
+    keeper: Option<std::path::PathBuf>,
     observer: Option<Box<dyn FnMut(Event) + Send>>,
 }
 
@@ -93,23 +94,49 @@ impl Host {
     }
 
     pub fn restore(&mut self, manifest: &workspace::Manifest, now: u64) -> Result<(), Failure> {
-        let (world, cwds) = manifest.restore(now)?;
+        let (world, leaves) = manifest.restore(now)?;
         self.world = world;
-        self.saved = cwds;
-        for session in self.world.snapshot().sessions() {
-            for window in session.windows() {
+        self.saved.clear();
+        let places: Vec<_> = self
+            .world
+            .snapshot()
+            .sessions()
+            .flat_map(|session| {
                 let canvas = session.canvas();
-                let places = window.placements(canvas)?;
-                for place in places {
-                    let extent = terminal::Extent::new(
-                        place.rect.geometry.columns(),
-                        place.rect.geometry.rows(),
-                    )
+                session
+                    .windows()
+                    .map(move |window| window.placements(canvas))
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        for place in places {
+            let extent =
+                terminal::Extent::new(place.rect.geometry.columns(), place.rect.geometry.rows())
                     .ok_or(Failure::Payload)?;
-                    self.panes
-                        .insert(place.pane, Pane::new(extent, self.history)?);
-                }
+            let mut pane = Pane::new(extent, self.history)?;
+            if let Some(leaf) = leaves.get(&place.pane) {
+                self.attach(place.pane, leaf, &mut pane)?;
             }
+            self.panes.insert(place.pane, pane);
+        }
+        Ok(())
+    }
+
+    fn attach(&mut self, id: Id, leaf: &workspace::Leaf, pane: &mut Pane) -> Result<(), Failure> {
+        if let Some(cwd) = &leaf.cwd {
+            self.saved.insert(id, cwd.clone());
+        }
+        let Some(kept) = &leaf.keeper else {
+            return Ok(());
+        };
+        let timeout = std::time::Duration::from_secs(2);
+        if let Ok(client) =
+            crate::keeper::Client::attach(std::path::Path::new(&kept.path), kept.instance, timeout)
+        {
+            pane.process = Some(crate::keeper::Runner::Kept(client));
+            self.world.observe(id, workspace::State::Running)?;
         }
         Ok(())
     }
@@ -117,6 +144,10 @@ impl Host {
     pub fn bound(mut self, socket: std::path::PathBuf) -> Self {
         self.socket = Some(socket);
         self
+    }
+
+    pub fn keeper(&mut self, executable: std::path::PathBuf) {
+        self.keeper = Some(executable);
     }
 
     pub fn events(&mut self, observer: impl FnMut(Event) + Send + 'static) {

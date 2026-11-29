@@ -91,6 +91,15 @@ pub(crate) enum Action {
         #[arg(long, hide = true)]
         orphan: bool,
     },
+    #[command(hide = true)]
+    Keeper {
+        #[arg(long)]
+        socket: std::path::PathBuf,
+        #[arg(long)]
+        pane: u64,
+        #[arg(long)]
+        stamp: String,
+    },
     #[command(about = "Exchange JSON requests and messages over one persistent connection")]
     Control,
     #[command(about = "Gracefully stop this host and reclaim its owned processes")]

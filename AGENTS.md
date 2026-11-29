@@ -378,13 +378,19 @@ automatic-name flag, a per-run host `instance` nonce, a `CompatibilityWitness`
 `enter` attachment permits cross-binary attach when OS peer authentication and
 `CompatibilityWitness` match, surfacing `[host-drift]` (while `--strict-image`
 enforces exact executable identity and missing/mismatched witnesses fail closed).
-`bagua upgrade --restart` orchestrates controlled warm restart: the host drains
-PTYs, persists a secrets-free, owner-private, TTL-bound `SessionManifest`
-(deleted on consume; no pane environment persisted), actively disconnects
-Windows named-pipe server handles and releases the endpoint marker before exit,
-and the CLI rebinds a fresh host instance with bounded fail-closed retry.
-Restored panes start in `State::Pending` (requiring explicit confirmation or
-`--resume-auto` to launch a default shell in the recorded `cwd`). Interactive
+`bagua upgrade` (and `bagua upgrade --restart`) orchestrates lossless live host
+upgrade via decoupled per-pane keepers (`bagua keeper`, speaking versioned
+`keeper/v1` over owner-private local IPC): each live pane's OS PTY / Windows
+ConPTY (`HPCON`) and child process live in its thin keeper process with a
+bounded raw-byte reconnect ring buffer, never inside `bagua host`. During
+`Command::Drain { manifest: Some(Policy::Retain) }`, the host detaches from live
+keepers without terminating them, persists a secrets-free, owner-private,
+TTL-bound `SessionManifest` (deleted on consume; no pane environment persisted)
+carrying each pane's keeper endpoint and instance nonce, releases its endpoint
+before exit, and the CLI rebinds a fresh host instance that re-attaches live
+keepers directly in `State::Running` (falling back to `State::Pending` only if a
+keeper is gone). Explicit `bagua shutdown` and pane `close` still send
+`keeper/v1` `Terminate` to reclaim the keeper and child process tree. Interactive
 clients enter a distinct `Reconnecting` state on host restart, discard pending
 intents without replay, reset cursors/catalog on new host `instance`, and rejoin
 strictly as Observer with an explicit `Acquire` prompt. Formal qualification and

@@ -1,11 +1,11 @@
 mod channel;
 mod connection;
-mod duplex;
-mod handle;
+pub(crate) mod duplex;
+pub(crate) mod handle;
 mod link;
 mod security;
 mod service;
-mod socket;
+pub(crate) mod socket;
 
 pub use channel::Channel;
 pub use connection::Connection;
