@@ -36,7 +36,7 @@ impl Paint {
         if previous.is_none_or(|old| old.tracking != self.tracking) {
             output.push_str(match self.tracking {
                 Tracking::Off => "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
-                Tracking::Motion => "\x1b[?1002l\x1b[?1003h\x1b[?1006h",
+                Tracking::Motion => "\x1b[?1002h\x1b[?1003h\x1b[?1006h",
                 _ => "\x1b[?1003l\x1b[?1002h\x1b[?1006h",
             });
         }

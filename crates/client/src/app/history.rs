@@ -153,7 +153,7 @@ impl App {
             return Ok(());
         }
         self.status(format!(
-            "History {}..{} / {} retained; column {}; PgUp/PgDn, End live",
+            "{}..{} / {} retained; col {}; PgUp/PgDn, End live",
             view.top,
             view.top + u64::from(view.screen.extent.height()),
             view.next,

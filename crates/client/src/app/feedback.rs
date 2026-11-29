@@ -29,12 +29,15 @@ impl App {
         if self.recovering {
             return "Recovering".into();
         }
-        let copy = self.selection.is_some() || self.past.active();
-        let role = match (self.controller(), copy) {
-            (false, true) => "Observe Copy",
-            (false, false) => "Observe",
-            (true, true) => "Copy",
-            (true, false) => "Live",
+        let selecting = self.selection.is_some();
+        let browsing = self.past.view.is_some();
+        let role = match (self.controller(), selecting, browsing) {
+            (false, true, _) => "Observe Copy",
+            (false, false, true) => "Observe History",
+            (false, false, false) => "Observe",
+            (true, true, _) => "Copy",
+            (true, false, true) => "History",
+            (true, false, false) => "Live",
         };
         if let Some(view) = &self.past.view {
             return format!("{role} {} / {}", view.top, view.next);

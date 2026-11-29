@@ -228,4 +228,7 @@ fn history() {
     app.handle(Gesture::Input(Input::Key(terminal::Key::End)))
         .unwrap();
     assert_eq!(tracking(&app), Tracking::Motion);
+    let rendered = String::from_utf8(app.draw().unwrap()).unwrap();
+    assert!(rendered.contains("\x1b[?1002h\x1b[?1003h\x1b[?1006h"));
+    assert!(!rendered.contains("\x1b[?1002l\x1b[?1003h"));
 }
