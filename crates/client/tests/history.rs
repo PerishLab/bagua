@@ -53,7 +53,8 @@ fn frames() {
         assert!(pagebytes < livebytes + 1024);
         app.accept(message).unwrap();
         let frame = String::from_utf8(app.draw().unwrap()).unwrap();
-        assert!(frame.contains(&format!("History ↑24/{}", range.next - range.first)));
+        assert!(frame.contains("History"));
+        assert!(!frame.contains("History ↑"));
         assert!(!frame.contains("Copy "));
         let begin = Instant::now();
         let mut drawn = 0;
