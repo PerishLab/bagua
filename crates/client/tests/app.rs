@@ -200,7 +200,7 @@ fn browsing() {
         std::time::SystemTime::now(),
     );
     let bytes = app.draw().unwrap();
-    assert!(bytes.windows(4).any(|bytes| bytes == b"Copy"));
+    assert!(bytes.windows(7).any(|bytes| bytes == b"History"));
     for _ in 0..30 {
         engine.feed(b"\r\nNEW").unwrap();
     }

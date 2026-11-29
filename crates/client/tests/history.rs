@@ -52,6 +52,9 @@ fn frames() {
         let pagebytes = encode(&message, FRAME).unwrap().len();
         assert!(pagebytes < livebytes + 1024);
         app.accept(message).unwrap();
+        let frame = String::from_utf8(app.draw().unwrap()).unwrap();
+        assert!(frame.contains("History "));
+        assert!(!frame.contains("Copy "));
         let begin = Instant::now();
         let mut drawn = 0;
         for _ in 0..100 {
