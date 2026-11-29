@@ -32,22 +32,21 @@ impl Service {
     ) -> io::Result<Self> {
         history.check().map_err(super::error)?;
         let mut scope = [0; 16];
-        let mut filled = 0;
-        while filled < scope.len() {
-            let count = rustix::rand::getrandom(
-                &mut scope[filled..],
-                rustix::rand::GetRandomFlags::empty(),
-            )?;
-            if count == 0 {
-                return Err(io::Error::other("host context entropy unavailable"));
-            }
-            filled += count;
+        entropy(&mut scope)?;
+        let mut instance = [0; 16];
+        entropy(&mut instance)?;
+        let socket = Socket::bind(path)?;
+        let mut host = Host::identified(scope, history, identity)
+            .map_err(super::error)?
+            .instanced(instance)
+            .bound(path.to_path_buf());
+        let now = crate::manifest::now();
+        if let Some(manifest) = crate::manifest::take(path, now)? {
+            host.restore(&manifest, now).map_err(super::error)?;
         }
         Ok(Self {
-            socket: Socket::bind(path)?,
-            host: Host::identified(scope, history, identity)
-                .map_err(super::error)?
-                .bound(path.to_path_buf()),
+            socket,
+            host,
             links: BTreeMap::new(),
             drain: None,
         })
@@ -129,4 +128,17 @@ impl Service {
         }
         Ok(())
     }
+}
+
+fn entropy(target: &mut [u8]) -> io::Result<()> {
+    let mut filled = 0;
+    while filled < target.len() {
+        let count =
+            rustix::rand::getrandom(&mut target[filled..], rustix::rand::GetRandomFlags::empty())?;
+        if count == 0 {
+            return Err(io::Error::other("host context entropy unavailable"));
+        }
+        filled += count;
+    }
+    Ok(())
 }

@@ -45,6 +45,9 @@ fn image() {
             device: metadata.dev(),
             inode: metadata.ino() + 1,
         }),
+        instance: None,
+        witness: None,
+        upgrade: protocol::wire::Upgrade::default(),
     };
     let task = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -59,7 +62,7 @@ fn image() {
     });
     let mut peer = Peer::ordinary(&fixture, &[], Size::new(80, 24).unwrap());
     peer.until("RESTORED:2");
-    assert!(peer.text().contains("different executable file"));
+    assert!(peer.text().contains("compatibility witness"));
     assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
     task.join().unwrap();
 }
@@ -90,12 +93,18 @@ fn drift() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    let mut strict = Peer::ordinary(
+        &fixture,
+        &["--no-config", "--strict-image", "enter", "work"],
+        Size::new(80, 24).unwrap(),
+    );
+    strict.until("different executable file");
     let mut allowed = Peer::ordinary(
         &fixture,
-        &["--no-config", "--allow-host-drift", "enter", "work"],
+        &["--no-config", "enter", "work"],
         Size::new(100, 30).unwrap(),
     );
-    allowed.until("[unqualified-drift]");
+    allowed.until("[host-drift]");
     allowed.send(b"\x07!");
     allowed.until("RESTORED:0");
     let mut client = bagua::ipc::Connection::connect(&path).unwrap();

@@ -104,7 +104,7 @@ fn malformed() {
     }
     let mut bytes = Vec::new();
     peer.read_to_end(&mut bytes).unwrap();
-    assert!(bytes.len() < 256);
+    assert!(bytes.len() < 1024);
     let mut good = UnixStream::connect(&path).unwrap();
     good.write_all(
         &protocol::wire::encode(

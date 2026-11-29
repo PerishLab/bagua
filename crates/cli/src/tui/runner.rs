@@ -67,6 +67,8 @@ pub(super) struct Runner {
     pub(super) bytes: usize,
     leaving: Option<Instant>,
     pub(super) config: crate::config::Loaded,
+    endpoint: Option<std::path::PathBuf>,
+    restarting: bool,
 }
 
 impl Runner {
@@ -93,7 +95,14 @@ impl Runner {
             bytes: 0,
             leaving: None,
             config: crate::config::Loaded::disabled(),
+            endpoint: None,
+            restarting: false,
         }
+    }
+
+    pub fn endpoint(mut self, path: std::path::PathBuf) -> Self {
+        self.endpoint = Some(path);
+        self
     }
 
     pub fn scoped(mut self, scope: Option<locus::Context>) -> Self {
@@ -137,12 +146,14 @@ impl Runner {
                 )
                 .into());
             }
-            self.channel.flush()?;
-            for _ in 0..8 {
-                let Some(message) = self.channel.receive()? else {
+            if let Err(error) = self.exchange() {
+                if !self.recoverable() {
+                    return Err(error);
+                }
+                if !self.rejoin(terminal, stop)? {
                     break;
-                };
-                self.receive(message)?;
+                }
+                continue;
             }
             self.pending()?;
             if self.leaving.is_none() {
@@ -240,6 +251,9 @@ impl Runner {
                 self.app.reported(*pane, fault.clone());
             }
             self.jobs.remove(request);
+        }
+        if matches!(message, Message::Lifecycle(_)) {
+            self.restarting = true;
         }
         self.app.accept(message)?;
         if rejected {

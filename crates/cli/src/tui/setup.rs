@@ -98,6 +98,7 @@ pub(super) fn prepare(
         .ok_or(Failure::Payload)?;
     let mut app = client::App::new(rpc.actor, session, viewport);
     app.drift(rpc.drift);
+    app.qualified(rpc.qualified);
     app.catalog(snapshot)?;
     rpc.call(
         Command::Subscribe {

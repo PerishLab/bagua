@@ -11,6 +11,7 @@ pub(crate) fn execute(args: &Args, config: crate::config::Loaded) -> Result<(), 
             | Action::Connect { .. }
             | Action::Enter { .. }
             | Action::Serve { .. }
+            | Action::Upgrade { .. }
             | Action::Control
     ) {
         None
@@ -36,6 +37,13 @@ pub(crate) fn execute(args: &Args, config: crate::config::Loaded) -> Result<(), 
             Action::Open { .. } | Action::Connect { .. } | Action::Enter { .. }
         ) {
             return crate::tui::run(path, args, config);
+        }
+        if let Action::Upgrade { restart, resume } = args.selected() {
+            let options = crate::startup::upgrade::Options {
+                restart: *restart,
+                resume: *resume,
+            };
+            return crate::startup::upgrade::run(path, args, &config, options);
         }
         if let Action::Serve { orphan } = args.selected() {
             let path = crate::startup::location(path, config.runtime().is_some(), true)?;
@@ -73,4 +81,39 @@ pub(crate) fn execute(args: &Args, config: crate::config::Loaded) -> Result<(), 
         let _ = (path, command);
         Err(Failure::Unavailable.into())
     }
+}
+
+pub(crate) fn capabilities(profile: protocol::Profile, request: u64, json: bool) {
+    let up = protocol::wire::Upgrade::native();
+    let tier = |ok: bool| if ok { "available" } else { "absent" };
+    if json {
+        let components = profile
+            .components
+            .iter()
+            .map(|c| serde_json::json!({"name": c.component.name(), "state": c.state.name()}))
+            .collect::<Vec<_>>();
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": protocol::VERSION,
+                "request": request,
+                "runtime": profile.runtime,
+                "components": components,
+                "upgrade": {
+                    "drain_restart": tier(up.restart),
+                    "live_handoff": tier(up.handoff),
+                    "manifest": tier(up.manifest),
+                },
+                "excluded": bagua::EXCLUDED,
+            })
+        );
+        return;
+    }
+    println!("Terminal hosting available: {}", profile.runtime);
+    for c in profile.components {
+        println!("{}: {}", c.component.name(), c.state.name());
+    }
+    println!("upgrade.drain_restart: {}", tier(up.restart));
+    println!("upgrade.live_handoff: {}", tier(up.handoff));
+    println!("upgrade.manifest: {}", tier(up.manifest));
 }

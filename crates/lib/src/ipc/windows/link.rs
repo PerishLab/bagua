@@ -82,6 +82,10 @@ impl Link {
         self.stream.events(target);
     }
 
+    pub fn writing(&self) -> bool {
+        self.stream.writing()
+    }
+
     fn read(&mut self) -> io::Result<Option<Request>> {
         if let Some(request) = self.decoder.take().map_err(crate::ipc::error)? {
             return Ok(Some(request));

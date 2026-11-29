@@ -28,6 +28,8 @@ pub struct App {
     pub(super) notice: String,
     pub(super) urgent: bool,
     pub(super) drift: bool,
+    pub(super) qualified: bool,
+    pub(super) reconnecting: bool,
     pub(super) expires: Option<std::time::Instant>,
     pub(super) recovering: bool,
     pub(super) done: bool,
@@ -61,6 +63,8 @@ impl App {
             notice: "Ready".into(),
             urgent: false,
             drift: false,
+            qualified: false,
+            reconnecting: false,
             expires: Some(std::time::Instant::now() + std::time::Duration::from_secs(2)),
             recovering: false,
             done: false,
@@ -202,6 +206,14 @@ impl App {
                 ..
             } => {
                 self.process(pane, fault);
+            }
+            Message::Lifecycle(state) => {
+                let text = match state {
+                    protocol::wire::Lifecycle::Quiescing => "Host quiescing",
+                    protocol::wire::Lifecycle::Restarting => "Host restarting; reconnecting...",
+                    protocol::wire::Lifecycle::Handoff => "Host handing off; reconnecting...",
+                };
+                self.status(text);
             }
             Message::Hello { .. } => return Err(Failure::Version),
             _ => {}

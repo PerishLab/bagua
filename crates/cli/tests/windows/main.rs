@@ -4,6 +4,7 @@ mod discovery;
 mod inspect;
 mod job;
 mod peer;
+mod upgrade;
 
 use bagua::ipc::{Connection, Service};
 use protocol::{
@@ -232,17 +233,17 @@ fn drift() {
     }
     let mut refused = peer::Peer::spawn(
         home.path(),
-        &["--no-config", "enter", "work"],
+        &["--no-config", "--strict-image", "enter", "work"],
         Size::new(80, 24).unwrap(),
     );
     refused.until("different executable file");
     assert_ne!(refused.finish(), 0);
     let mut allowed = peer::Peer::spawn(
         home.path(),
-        &["--no-config", "--allow-host-drift", "enter", "work"],
+        &["--no-config", "enter", "work"],
         Size::new(100, 30).unwrap(),
     );
-    allowed.until("[unqualified-drift]");
+    allowed.until("[host-drift]");
     allowed.send(b"\x07!");
     assert_eq!(allowed.finish(), 0);
     peer::shutdown(&socket);

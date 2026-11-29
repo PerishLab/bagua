@@ -34,11 +34,20 @@ impl Service {
         history.check().map_err(crate::ipc::error)?;
         let mut scope = [0; 16];
         random(&mut scope)?;
+        let mut instance = [0; 16];
+        random(&mut instance)?;
+        let socket = Socket::bind(path)?;
+        let mut host = Host::identified(scope, history, identity)
+            .map_err(crate::ipc::error)?
+            .instanced(instance)
+            .bound(path.to_path_buf());
+        let now = crate::manifest::now();
+        if let Some(manifest) = crate::manifest::take(path, now)? {
+            host.restore(&manifest, now).map_err(crate::ipc::error)?;
+        }
         Ok(Self {
-            socket: Socket::bind(path)?,
-            host: Host::identified(scope, history, identity)
-                .map_err(crate::ipc::error)?
-                .bound(path.to_path_buf()),
+            socket,
+            host,
             links: BTreeMap::new(),
             drain: None,
         })
@@ -71,9 +80,13 @@ impl Service {
         let deadline = self
             .drain
             .get_or_insert_with(|| Instant::now() + Duration::from_secs(2));
-        let running =
-            Instant::now() < *deadline && self.links.keys().any(|id| !self.host.idle(*id));
+        let running = Instant::now() < *deadline
+            && self
+                .links
+                .iter()
+                .any(|(id, link)| !self.host.idle(*id) || link.writing());
         if !running {
+            self.links.clear();
             self.host
                 .outcome()
                 .map_err(|fault| io::Error::other(format!("{}: {}", fault.code, fault.message)))?;

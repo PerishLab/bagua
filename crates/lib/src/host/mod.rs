@@ -43,6 +43,10 @@ pub struct Host {
     finished: bool,
     turn: usize,
     scope: [u8; 16],
+    instance: [u8; 16],
+    witness: Option<protocol::wire::Witness>,
+    draining: bool,
+    saved: BTreeMap<Id, String>,
     history: crate::config::History,
     identity: Option<protocol::wire::Image>,
     socket: Option<std::path::PathBuf>,
@@ -73,7 +77,41 @@ impl Host {
         }
         let mut host = Self::configured(scope, history)?;
         host.identity = identity;
+        host.instance = scope;
+        host.witness = Some(protocol::wire::Witness::current(env!("CARGO_PKG_VERSION")));
         Ok(host)
+    }
+
+    pub fn instanced(mut self, instance: [u8; 16]) -> Self {
+        self.instance = instance;
+        self
+    }
+
+    pub fn witnessed(mut self, witness: protocol::wire::Witness) -> Self {
+        self.witness = Some(witness);
+        self
+    }
+
+    pub fn restore(&mut self, manifest: &workspace::Manifest, now: u64) -> Result<(), Failure> {
+        let (world, cwds) = manifest.restore(now)?;
+        self.world = world;
+        self.saved = cwds;
+        for session in self.world.snapshot().sessions() {
+            for window in session.windows() {
+                let canvas = session.canvas();
+                let places = window.placements(canvas)?;
+                for place in places {
+                    let extent = terminal::Extent::new(
+                        place.rect.geometry.columns(),
+                        place.rect.geometry.rows(),
+                    )
+                    .ok_or(Failure::Payload)?;
+                    self.panes
+                        .insert(place.pane, Pane::new(extent, self.history)?);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn bound(mut self, socket: std::path::PathBuf) -> Self {
@@ -123,7 +161,10 @@ impl Host {
             .filter(|next| *next < u64::MAX)
             .ok_or(Failure::Capacity)?;
         let id = Id::new(self.next).ok_or(Failure::Identity)?;
-        self.clients.insert(id, Client::new(id, self.identity)?);
+        self.clients.insert(
+            id,
+            Client::new(id, self.identity, self.instance, self.witness.clone())?,
+        );
         self.emit(Event::Connect(id));
         Ok(id)
     }

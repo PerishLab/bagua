@@ -25,7 +25,12 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub fn new(id: Id, identity: Option<wire::Image>) -> Result<Self, Failure> {
+    pub fn new(
+        id: Id,
+        identity: Option<wire::Image>,
+        instance: [u8; 16],
+        witness: Option<wire::Witness>,
+    ) -> Result<Self, Failure> {
         let mut client = Self {
             last: 0,
             watches: Subscriptions::default(),
@@ -43,6 +48,9 @@ impl Client {
         client.push(Message::Hello {
             version: protocol::VERSION,
             identity,
+            instance: Some(instance),
+            witness,
+            upgrade: wire::Upgrade::native(),
             client: id,
             canvas: workspace::Geometry::new(super::COLUMNS, super::ROWS).unwrap(),
         })?;

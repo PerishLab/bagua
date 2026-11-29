@@ -166,7 +166,12 @@ impl App {
             values.push(self.notice.clone());
         }
         if self.drift {
-            values.push("[unqualified-drift]".into());
+            let tag = if self.qualified {
+                "[host-drift]"
+            } else {
+                "[unqualified-drift]"
+            };
+            values.push(tag.into());
         }
         values.join(" | ")
     }

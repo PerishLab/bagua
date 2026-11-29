@@ -35,6 +35,9 @@ fn peer(listener: UnixListener) {
             client: workspace::Id::new(actor).unwrap(),
             canvas: workspace::Geometry::new(80, 24).unwrap(),
             identity: None,
+            instance: None,
+            witness: None,
+            upgrade: protocol::wire::Upgrade::default(),
         };
         stream
             .write_all(&protocol::wire::encode(&hello, protocol::wire::FRAME).unwrap())

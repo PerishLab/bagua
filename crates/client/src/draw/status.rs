@@ -43,7 +43,12 @@ impl App {
             x = row.label(x..end, &format!(" | {}", self.notice), style);
         }
         if self.drift {
-            x = row.label(x..end, " | [unqualified-drift]", style);
+            let tag = if self.qualified {
+                " | [host-drift]"
+            } else {
+                " | [unqualified-drift]"
+            };
+            x = row.label(x..end, tag, style);
         }
         for component in &status.components {
             match component {

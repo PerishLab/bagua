@@ -21,6 +21,8 @@ impl Host {
                 )?;
                 self.complete(actor, id, Ok(()))
             }
+            Command::Status => self.status(actor, id),
+            Command::Drain { manifest } => self.drain(actor, id, manifest),
             Command::Workspace(operation) => self.operation(actor, id, operation),
             Command::Start { pane, program } => self.start(actor, id, (pane, program)),
             Command::Send { pane, input } => self.send(actor, id, (pane, input)),
@@ -67,15 +69,21 @@ impl Host {
         environment.push(("BAGUA_SESSION".into(), session.value().to_string().into()));
         environment.push(("BAGUA_WINDOW".into(), window.value().to_string().into()));
         environment.push(("BAGUA_PANE".into(), id.value().to_string().into()));
+        let cwd = if program.cwd.is_empty() {
+            self.saved.get(&id).cloned().unwrap_or_default()
+        } else {
+            program.cwd
+        };
         let mut launch = pty::Launch::new(
             program.executable.into(),
-            program.cwd.into(),
+            cwd.clone().into(),
             radicula_process::Environment::new(environment),
             size,
         );
         launch.args = program.args.into_iter().map(Into::into).collect();
         match pty::Process::spawn(launch) {
             Ok(process) => {
+                self.saved.insert(id, cwd);
                 self.panes.get_mut(&id).unwrap().process = Some(process);
                 self.world.observe(id, State::Running)?;
                 self.emit(super::Event::Start(id));
@@ -89,6 +97,46 @@ impl Host {
                 self.complete(actor, request, Err(fault))
             }
         }
+    }
+
+    fn status(&mut self, actor: Id, request: u64) -> Result<(), Failure> {
+        let state = protocol::wire::Diagnostics {
+            instance: self.instance,
+            clients: self.clients.len() as u32,
+            sessions: self.world.snapshot().sessions().count() as u32,
+            panes: self.panes.len() as u32,
+            draining: self.draining,
+        };
+        self.reply(actor, request, Ok(Status::Admitted))?;
+        self.deliver(actor, Message::Status { request, state })?;
+        self.complete(actor, request, Ok(()))
+    }
+
+    fn drain(
+        &mut self,
+        actor: Id,
+        request: u64,
+        policy: Option<protocol::wire::Policy>,
+    ) -> Result<(), Failure> {
+        if policy == Some(protocol::wire::Policy::Retain)
+            && let Some(socket) = &self.socket
+        {
+            let expires = crate::manifest::now().saturating_add(crate::manifest::TTL);
+            let manifest =
+                workspace::Manifest::capture(&self.world, self.instance, expires, &self.saved);
+            crate::manifest::save(socket, &manifest).map_err(|_| Failure::Native)?;
+        }
+        self.draining = true;
+        let peers: Vec<Id> = self.clients.keys().copied().collect();
+        for peer in peers {
+            if peer != actor {
+                let _ = self.deliver(
+                    peer,
+                    Message::Lifecycle(protocol::wire::Lifecycle::Restarting),
+                );
+            }
+        }
+        self.shutdown(actor, request)
     }
 
     fn inspect(&mut self, actor: Id, request: u64, pane: Id) -> Result<(), Failure> {

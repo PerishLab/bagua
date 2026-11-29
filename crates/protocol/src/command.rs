@@ -33,6 +33,11 @@ impl Input {
 #[serde(deny_unknown_fields)]
 pub enum Command {
     Capabilities,
+    Status,
+    Drain {
+        #[serde(default)]
+        manifest: Option<crate::wire::Policy>,
+    },
     Start {
         pane: Id,
         program: crate::wire::Program,

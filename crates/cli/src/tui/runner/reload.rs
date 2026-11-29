@@ -28,4 +28,65 @@ impl Runner {
                 .error(format!("Configuration unchanged: {}", error.message())),
         }
     }
+
+    pub(super) fn recoverable(&self) -> bool {
+        self.leaving.is_none() && self.restarting && self.endpoint.is_some()
+    }
+
+    pub(super) fn exchange(&mut self) -> Result<(), crate::error::Error> {
+        self.channel.flush()?;
+        for _ in 0..8 {
+            let Some(message) = self.channel.receive()? else {
+                break;
+            };
+            self.receive(message)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn rejoin(
+        &mut self,
+        terminal: &mut client::Terminal,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<bool, crate::error::Error> {
+        let Some(endpoint) = self.endpoint.clone() else {
+            return Ok(false);
+        };
+        let name = self.app.name();
+        let target = self.app.target();
+        self.jobs.clear();
+        self.launches.clear();
+        self.intents.clear();
+        self.staged = 0;
+        self.queue.clear();
+        self.bytes = 0;
+        self.fence = None;
+        self.recovery = None;
+        self.header = None;
+        let size = terminal.size().unwrap_or(self.size);
+        let reserved = self.config.decor().status.rows();
+        let spec = super::super::reconnect::Spec {
+            endpoint: &endpoint,
+            name: name.as_deref(),
+            target,
+            size,
+            reserved,
+            config: &self.config,
+        };
+        let Some(rejoined) =
+            super::super::reconnect::attempt(&spec, &mut self.app, terminal, stop)?
+        else {
+            return Ok(false);
+        };
+        self.channel = rejoined.channel;
+        self.next = rejoined.next;
+        self.restarting = false;
+        self.app.reset(rejoined.actor, rejoined.session);
+        self.app.drift(rejoined.drift);
+        self.app.qualified(rejoined.qualified);
+        self.app.catalog(rejoined.snapshot)?;
+        self.app
+            .status("Reconnected as Observer; press C-q a to acquire control");
+        Ok(true)
+    }
 }

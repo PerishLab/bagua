@@ -177,6 +177,10 @@ impl World {
         self.revision = revision;
         self.next += allocated;
     }
+
+    pub(crate) fn seed(&mut self, next: u64) {
+        self.next = next;
+    }
 }
 
 fn locate(session: &Session, target: Target) -> Option<(Id, Option<Id>)> {
