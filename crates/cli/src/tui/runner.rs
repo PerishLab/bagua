@@ -168,6 +168,7 @@ impl Runner {
             let size = terminal.size()?;
             if self.size == (0, 0) {
                 self.size = size;
+                self.reshape(size.0, size.1)?;
             } else if size != self.size {
                 self.size = size;
                 self.resized = Some((size, Instant::now()));

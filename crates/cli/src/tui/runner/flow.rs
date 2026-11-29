@@ -101,6 +101,10 @@ impl Runner {
             return Ok(());
         }
         self.resized = None;
+        self.reshape(columns, rows)
+    }
+
+    pub(super) fn reshape(&mut self, columns: u16, rows: u16) -> Result<(), Error> {
         let Some(extent) = crate::tui::extent(columns, rows, self.config.decor().status.rows())
         else {
             self.suspended = true;
