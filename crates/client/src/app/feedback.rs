@@ -89,7 +89,9 @@ impl App {
             (true, false, false) => "Live",
         };
         if let Some(view) = &self.past.view {
-            return format!("{role} {} / {}", view.top, view.next);
+            let offset = view.next.saturating_sub(view.top);
+            let total = view.next.saturating_sub(view.first);
+            return format!("{role} ↑{offset}/{total}");
         }
         if let Some(selection) = &self.selection {
             return format!("{role} {},{}", selection.end.x + 1, selection.end.y + 1);
