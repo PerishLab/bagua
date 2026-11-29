@@ -85,11 +85,7 @@ fn pressure() {
     assert!(bytes < 200_000);
     assert!(app.paint().unwrap().render(Some(&previous)).is_empty());
     app.resize(Extent::new(2, 1).unwrap());
-    assert!(
-        app.paint()
-            .unwrap()
-            .render(Some(&previous))
-            .windows(4)
-            .any(|bytes| bytes == b"\x1b[2J")
-    );
+    let resized = app.paint().unwrap().render(Some(&previous));
+    assert!(resized.windows(3).any(|bytes| bytes == b"\x1b[J"));
+    assert!(!resized.windows(4).any(|bytes| bytes == b"\x1b[2J"));
 }

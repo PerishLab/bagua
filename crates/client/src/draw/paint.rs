@@ -18,6 +18,8 @@ impl Paint {
     }
 
     pub(crate) fn render(&self, previous: Option<&Self>) -> Vec<u8> {
+        let initial = previous.is_none();
+        let shrunk = previous.is_some_and(|old| self.extent.height() < old.extent.height());
         let previous = previous.filter(|old| old.extent == self.extent);
         let changed: Vec<_> = self
             .rows
@@ -40,13 +42,16 @@ impl Paint {
                 _ => "\x1b[?1003l\x1b[?1002h\x1b[?1006h",
             });
         }
-        if previous.is_none() {
+        if initial {
             output.push_str("\x1b[0m\x1b[2J");
         }
         for row in changed {
             output.push_str(row);
         }
         output.push_str("\x1b[0m");
+        if shrunk {
+            output.push_str("\x1b[J");
+        }
         if let Some(point) = self.cursor {
             output.push_str(&format!("\x1b[{};{}H\x1b[?25h", point.y + 1, point.x + 1));
         }
