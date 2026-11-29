@@ -17,6 +17,7 @@ use terminal::{Extent, Point};
 use workspace::{Id, Placement, Session, Snapshot};
 
 pub struct App {
+    pub(crate) mounts: crate::mount::Mounts,
     pub(super) actor: Id,
     pub(super) session: Id,
     pub(super) catalog: Option<Snapshot>,
@@ -52,6 +53,7 @@ pub struct App {
 impl App {
     pub fn new(actor: Id, session: Id, viewport: Extent) -> Self {
         Self {
+            mounts: Default::default(),
             actor,
             session,
             viewport: bounded(viewport),
@@ -172,6 +174,7 @@ impl App {
 
     pub fn accept(&mut self, message: Message) -> Result<(), Failure> {
         match message {
+            Message::Binding(state) => self.binding(state),
             Message::History { request, state } => self.past(request, state)?,
             Message::Catalog(snapshot) => self.catalog(snapshot)?,
             Message::Screen { pane, state } => self.install(pane, state)?,
@@ -263,8 +266,10 @@ impl App {
                 (Some(_), None) => true,
                 _ => false,
             });
+        self.prune(&extents);
         self.faults.retain(|id, _| extents.contains_key(id));
         self.catalog = Some(snapshot);
+        self.visible()?;
         self.retain();
         self.pointer();
         self.clamp();

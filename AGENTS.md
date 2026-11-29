@@ -371,7 +371,7 @@ automatic-title windows' focused panes when status templates request metadata,
 with missing/expired values empty and no render-time IO. Automatic window titles
 use available focused-program metadata; explicitly renamed windows retain their
 names. Unknown or expired metadata falls back to actual window names rather than
-inventing a current process. Source wire10 carries explicit header edges, the
+inventing a current process. Source wire11 carries explicit header edges, the
 automatic-name flag, a per-run host `instance` nonce, a `CompatibilityWitness`
 (`schema`, `min`, `release`), per-platform `Upgrade` capabilities, reliable
 `Message::Lifecycle` notices, `Command::Status`, and `Command::Drain`. Default
@@ -395,3 +395,10 @@ clients enter a distinct `Reconnecting` state on host restart, discard pending
 intents without replay, reset cursors/catalog on new host `instance`, and rejoin
 strictly as Observer with an explicit `Acquire` prompt. Formal qualification and
 installed consumption belong to the release parent and independent Seatrial Scene.
+
+Linux read-only mounts belong to a running pane on one host instance.
+The session controller selects a configured provider and explicit origin with
+an expected generation. Joined readers consume bounded provider pages. Root
+confirmation belongs to the host, while page stacks and selection belong to
+each client. Clear, rebind, retirement and host replacement invalidate old
+reads. Only fixed host configuration supplies executable paths and arguments.

@@ -21,6 +21,10 @@ impl App {
                 let rows = i32::from(self.screen(pane).ok_or(Failure::Baseline)?.extent.height());
                 return self.scroll(pane, direction.saturating_mul(rows));
             }
+            Gesture::Mount => {
+                self.browse(self.focus().ok_or(Failure::Target)?)?;
+                return Ok(Vec::new());
+            }
             Gesture::Live => {
                 self.live();
                 return Ok(Vec::new());

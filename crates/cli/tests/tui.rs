@@ -7,10 +7,12 @@ mod display;
 mod entry;
 #[path = "support/history.rs"]
 mod history;
-#[path = "support/interactive.rs"]
+#[path = "support/interactive/mod.rs"]
 mod interactive;
 #[path = "support/keyboard.rs"]
 mod keyboard;
+#[path = "support/mount/mod.rs"]
+mod mount;
 #[path = "support/mouse.rs"]
 mod mouse;
 #[path = "support/routing.rs"]

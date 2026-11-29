@@ -10,7 +10,7 @@ impl App {
             (self.controller(), self.recovering, self.done),
             (true, false, false)
         );
-        if !forwarding || self.pointing() {
+        if self.reading().is_some() || !forwarding || self.pointing() {
             return Tracking::Drag;
         }
         let motion = self

@@ -56,6 +56,10 @@ impl Service {
         self.host.events(observer);
     }
 
+    pub fn providers(&mut self, config: &crate::config::Host) {
+        self.host.providers(config);
+    }
+
     pub fn keeper(&mut self, executable: std::path::PathBuf) {
         self.host.keeper(executable);
     }

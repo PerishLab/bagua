@@ -40,6 +40,7 @@ impl App {
     }
 
     pub fn reset(&mut self, actor: workspace::Id, session: workspace::Id) {
+        self.instance(None);
         self.actor = actor;
         self.session = session;
         self.catalog = None;
@@ -77,6 +78,14 @@ impl App {
         }
         if self.recovering {
             return "Recovering".into();
+        }
+        if self.reading().is_some() {
+            return if self.controller() {
+                "Mount"
+            } else {
+                "Observe Mount"
+            }
+            .into();
         }
         let selecting = self.selection.is_some();
         let browsing = self.past.view.is_some();

@@ -53,6 +53,11 @@ pub(super) fn check(config: &bagua::config::Config) -> Result<(client::Keys, Dur
     {
         return Err(Error::config("host.socket: expected an absolute path"));
     }
+    if !config.host.valid() {
+        return Err(Error::config(
+            "host.providers: expected bounded named Linux providers with absolute executables and fixed arguments",
+        ));
+    }
     if let Some(program) = &config.program {
         super::launch::check(program)?;
     }

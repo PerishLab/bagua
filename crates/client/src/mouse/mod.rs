@@ -13,6 +13,10 @@ impl App {
             self.cancel();
             return Ok(Vec::new());
         }
+        if let Some(pane) = self.reading() {
+            self.reader(event, pane)?;
+            return Ok(Vec::new());
+        }
         if event.column >= self.viewport.width() {
             self.cancel();
             return Ok(Vec::new());
@@ -96,6 +100,28 @@ impl App {
         Ok(commands)
     }
 
+    fn reader(&mut self, event: MouseEvent, pane: workspace::Id) -> Result<(), Failure> {
+        let y = event
+            .row
+            .checked_sub(self.decor.status.inset())
+            .and_then(|v| v.checked_add(self.offset.y));
+        let x = event.column.checked_add(self.offset.x);
+        if let Some(place) = self.placements()?.into_iter().find(|p| p.pane == pane)
+            && let (Some(x), Some(y)) = (x, y)
+            && inside(place, Point { x, y })
+        {
+            use crossterm::event::KeyCode;
+            match event.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.choose(place, y - place.rect.y),
+                MouseEventKind::Down(MouseButton::Right) => self.navigate(KeyCode::Backspace),
+                MouseEventKind::ScrollUp => self.navigate(KeyCode::Up),
+                MouseEventKind::ScrollDown => self.navigate(KeyCode::Down),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     fn tab(&self, event: MouseEvent, row: u16) -> Vec<Command> {
         if event.kind != MouseEventKind::Down(MouseButton::Left) {
             return Vec::new();
@@ -113,7 +139,11 @@ impl App {
         Vec::new()
     }
 
-    fn heading(&self, event: MouseEvent, point: Point) -> Result<Option<Vec<Command>>, Failure> {
+    fn heading(
+        &mut self,
+        event: MouseEvent,
+        point: Point,
+    ) -> Result<Option<Vec<Command>>, Failure> {
         if event.kind != MouseEventKind::Down(MouseButton::Left)
             || !self.session().is_some_and(|session| session.header())
         {
@@ -132,6 +162,10 @@ impl App {
         let Some(place) = place else {
             return Ok(None);
         };
+        if self.summary(place.pane).is_some() {
+            self.browse(place.pane)?;
+            return Ok(Some(Vec::new()));
+        }
         if self.controller() && self.focus() != Some(place.pane) {
             return Ok(Some(vec![Command::Workspace(Operation::Focus(place.pane))]));
         }

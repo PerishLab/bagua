@@ -19,7 +19,7 @@ impl Host {
         Ok(())
     }
 
-    fn watching(&self, actor: Id, pane: Id) -> bool {
+    pub(super) fn watching(&self, actor: Id, pane: Id) -> bool {
         let Some(client) = self.clients.get(&actor) else {
             return false;
         };

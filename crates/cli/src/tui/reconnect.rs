@@ -13,6 +13,7 @@ use workspace::{Geometry, Id, Operation, Target};
 pub(super) struct Rejoined {
     pub channel: bagua::ipc::Channel,
     pub actor: Id,
+    pub instance: Option<[u8; 16]>,
     pub session: Id,
     pub snapshot: workspace::Snapshot,
     pub next: u64,
@@ -163,6 +164,7 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
     let actor = rpc.actor;
     let next = rpc.next;
     Ok(Some(Rejoined {
+        instance: rpc.instance,
         channel: rpc.channel()?,
         actor,
         session,

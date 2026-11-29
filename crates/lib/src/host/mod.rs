@@ -4,6 +4,8 @@ pub(crate) mod context;
 pub(crate) mod effects;
 mod history;
 mod input;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use action::mount;
 mod pane;
 mod publish;
 
@@ -34,6 +36,8 @@ pub enum Event {
 
 #[derive(Default)]
 pub struct Host {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    mounts: mount::Mounts,
     world: World,
     panes: BTreeMap<Id, Pane>,
     clients: BTreeMap<Id, Client>,
@@ -225,6 +229,8 @@ impl Host {
     }
 
     pub fn tick(&mut self) -> Result<(), Failure> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        self.refresh()?;
         self.budget();
         self.pump()?;
         self.settle()?;
@@ -248,6 +254,10 @@ impl Host {
     }
 
     pub fn pending(&self, actor: Id) -> bool {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if self.mounts.pending(actor) {
+            return true;
+        }
         self.closing.iter().any(|item| item.actor == actor)
             || self
                 .clients

@@ -21,8 +21,14 @@ impl Runner {
         let gesture = self.config.keys().translate(key, self.leader);
         self.leader = false;
         let gesture = gesture?;
+        if gesture == Gesture::Mount {
+            if self.fenced() || !self.intents.is_empty() || self.recovery.is_some() {
+                return Err(Failure::Pending);
+            }
+            return self.app.handle(gesture);
+        }
         if gesture == Gesture::Help {
-            self.app.status(format!("Prefix: {} | defaults for keys without overrides: d/q detach, \\/- split, = window, Tab pane, w next, r reload, PgUp/PgDn history, End live; bagua config lists binding overrides", self.config.prefix()));
+            self.app.status(format!("Prefix: {} | defaults for keys without overrides: d/q detach, \\/- split, = window, Tab pane, w next, m mount, r reload, PgUp/PgDn history, End live; bagua config lists binding overrides", self.config.prefix()));
             return Ok(Vec::new());
         }
         if gesture == Gesture::Reload {

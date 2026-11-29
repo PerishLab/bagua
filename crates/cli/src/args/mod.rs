@@ -1,3 +1,4 @@
+mod mount;
 use clap::{Args as Group, Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -55,6 +56,8 @@ pub(crate) enum Kind {
 
 #[derive(Subcommand)]
 pub(crate) enum Action {
+    #[command(about = "Inspect, select or read a pane mount on this host instance")]
+    Mount(mount::Mount),
     #[command(
         about = "Enter an exact named workspace, creating it if absent and requesting control"
     )]
