@@ -72,6 +72,11 @@ impl App {
         if y >= place.rect.geometry.rows() {
             return;
         }
+        if let Some((text, active)) = self.overlay(place, y) {
+            let span = self.span(place.rect.x, place.rect.x + place.rect.geometry.columns());
+            row.label(span, &text, tone(false, 0, active));
+            return;
+        }
         let Some(screen) = self.screen(place.pane) else {
             return;
         };
@@ -118,6 +123,18 @@ impl App {
 
     fn header(&self, row: &mut Row, place: Placement, world: u16) {
         if !self.session().is_some_and(|session| session.header()) || world != heading(place) {
+            return;
+        }
+        if let Some(caption) = self.summary(place.pane) {
+            let span = self.span(
+                place.frame.x,
+                place.frame.x + place.frame.geometry.columns(),
+            );
+            row.label(
+                span,
+                &caption,
+                tone(false, 0, self.focus() == Some(place.pane)),
+            );
             return;
         }
         if self.label(row, place) {
@@ -177,6 +194,9 @@ impl App {
         let Some(focus) = self.focus() else {
             return Ok(None);
         };
+        if self.reading().is_some() {
+            return Ok(None);
+        }
         let Some(screen) = self.screen(focus) else {
             return Ok(None);
         };

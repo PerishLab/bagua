@@ -29,6 +29,7 @@ pub enum Gesture {
     Reload,
     History(i32),
     Live,
+    Mount,
     Ignore,
 }
 

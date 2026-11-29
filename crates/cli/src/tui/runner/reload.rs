@@ -82,6 +82,7 @@ impl Runner {
         self.next = rejoined.next;
         self.restarting = false;
         self.app.reset(rejoined.actor, rejoined.session);
+        self.app.instance(rejoined.instance);
         self.app.drift(rejoined.drift);
         self.app.qualified(rejoined.qualified);
         self.app.catalog(rejoined.snapshot)?;

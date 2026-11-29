@@ -107,7 +107,7 @@ pub(crate) fn listen() -> Result<(Signals, Arc<AtomicBool>), Error> {
 #[locus::trace(with = crate::observation::view(), frame = context)]
 pub(crate) fn run(
     path: &Path,
-    history: bagua::config::History,
+    config: &crate::config::Loaded,
     invocation: &crate::startup::Invocation,
     orphan: bool,
 ) -> Result<(), Error> {
@@ -118,7 +118,10 @@ pub(crate) fn run(
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     let _ = orphan;
     let (_signals, stop) = listen()?;
-    let mut service = bagua::ipc::Service::identified(path, history, Some(invocation.image))?;
+    let mut service =
+        bagua::ipc::Service::identified(path, config.history(), Some(invocation.image))?;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    service.providers(config.host());
     service.keeper(invocation.executable.clone());
     crate::observation::host(&mut service, context.as_ref());
     crate::observation::event::Scope(context.as_ref())

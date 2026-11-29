@@ -66,7 +66,7 @@ Use an independent outer terminal for initial human verification: another
 multiplexer using Ctrl-Q may intercept the example prefix. Detach preserves
 applications; closing panes or explicitly shutting down a known owned host is
 a different operation. This profile does not migrate or stop tmux sessions.
-Earlier v0.1.0 and v0.2.0 cannot connect to the current wire8
+Earlier v0.1.0 and v0.2.0 cannot connect to the current wire11
 host. Rollback uses its own matching executable, documented old CLI and separate
 endpoint; it never replaces an unknown live host or promises history recovery
 after host restart.
@@ -185,7 +185,7 @@ stable. Exact source, marker, publication attempt, archive, effective inputs,
 runner, Scene generation and image identities belong to each qualification.
 A declaration, source check or complete distribution does not imply a pass.
 The v0.2.0 stable delivered wire7 with its historical nine-case qualification.
-Current source expresses wire8 and the additional interaction contract; it needs
+Current source expresses wire11 and the additional interaction contract; it needs
 its own complete ten-case non-stable pass and content association before stable
 promotion. Historical v0.2.0 evidence does not qualify this changed boundary.
 
@@ -959,7 +959,7 @@ color, alternate screen, cursor positioning, line-wrap control, bracketed paste
 and SGR mouse reports. This is an explicit terminal profile, not automatic
 capability negotiation or qualification of every terminal emulator.
 Hello binds the host canvas and executable file identity; subscriptions bind
-target-scoped revisions. Use a matching host/client build and wire version 9.
+target-scoped revisions. Use a matching host/client build and wire version 11.
 Installed v0.1.0 speaks wire 2 and cannot consume these source changes.
 
 For explicit machine workflows, run the host described above. Open a new session with a complete
@@ -1216,3 +1216,62 @@ queued spool, process death and service retention can leave different gaps.
 These are source behavior boundaries. Formal Bagua/Locus combined qualification
 and the containing stable/install evidence are tracked in #70 and Seatrial #111;
 this description does not establish their completion or replace human validation.
+
+### Read-only pane mounts on Linux
+
+A selected source belongs to one running pane on one host instance. Start
+the host with a provider entry in the trusted Bagua configuration. The
+provider name identifies its fixed executable, arguments and data directory.
+
+```toml
+[host.providers.lab]
+executable = "/absolute/path/to/hanlin"
+args = ["--home", "/absolute/path/to/hanlin-data", "mount", "read"]
+```
+
+Use the current Bagua binary for the host and clients (wire 11). In the
+following example, session 1 owns pane 3. Obtain the host instance from
+`status`, then read the generation before each change. The first selection
+uses generation 0. The controller may select, replace or clear a binding.
+Joined observers can inspect the binding and read pages. A one-shot
+`--control` command needs an available controller slot. An interactive
+controller can detach while its application keeps running.
+
+```sh
+instance=$(bagua --json status | jq -c 'select(.Status).Status.state.instance')
+bagua --session 1 mount 3 --instance "$instance" show
+bagua --control 1 mount 3 --instance "$instance" bind 0 lab codex lab A
+bagua --session 1 mount 3 --instance "$instance" read 1 root
+bagua --control 1 mount 3 --instance "$instance" bind 1 lab codex lab B
+bagua --control 1 mount 3 --instance "$instance" clear 2
+```
+
+The final three bind arguments are the provider's exact runtime, namespace
+and session. A source change advances the generation even when reselecting
+the same source. A host restart or pane retirement ends that pane's mount.
+The host refreshes the root summary about every ten seconds. The header shows
+“Selected session”, its summary or provider error, and the last successful
+root confirmation time in UTC.
+
+Click a mounted pane's header or use prefix **m** on the focused pane,
+including with headers disabled. Each client browses independently.
+Use Up/Down to select, Enter or a left click to open, PageDown for the next
+provider page, PageUp or Backspace to retrace a step, and Esc or End for
+the live terminal. Left/Right scroll an individual long row. **r** rereads
+the current page and **i** shows the full selection and confirmation time.
+A page older than thirty seconds shows a refresh prompt. Binding changes
+discard its contents immediately. All reading gestures stay local to the
+client and leave the application's geometry intact.
+
+Each query starts the configured executable directly with its fixed arguments,
+an empty environment and working directory `/`. On stdin it receives one
+v1 JSON object with `version`, `origin`, `page` and `cursor`. It writes one
+JSON object with `version`, `summary`, `title`, `rows` and optional `next`,
+closes stdout and exits successfully. Each row has a unique `id`, display
+`text` and optional child `page`. The provider resolves opaque page references
+and cursors inside the requested origin. The entry page is `root`. Bagua
+admits at most four concurrent queries, 64 KiB per reply and 32 rows per
+page, with a three-second deadline. A failure is visible to the reader.
+
+Run `cargo test --locked -p bagua-cli --test tui mount::` to repeat the Linux
+source checks with isolated hosts, PTYs and a fixed v1 fixture provider.

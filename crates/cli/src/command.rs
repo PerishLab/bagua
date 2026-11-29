@@ -18,6 +18,7 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
         | Action::Control => {
             return Err(Failure::Unavailable);
         }
+        Action::Mount(mount) => return mount.command(),
         Action::Status => return Ok(Command::Status),
         Action::Shutdown => return Ok(Command::Shutdown),
         Action::Inspect { pane, .. } => return Ok(Command::Inspect(Command::identity(*pane)?)),

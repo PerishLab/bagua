@@ -32,6 +32,10 @@ impl Input {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub enum Command {
+    Mount {
+        scope: crate::wire::mount::Scope,
+        action: crate::wire::mount::Action,
+    },
     Capabilities,
     Status,
     Drain {

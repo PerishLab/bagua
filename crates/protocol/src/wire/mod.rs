@@ -3,6 +3,7 @@ mod context;
 mod history;
 mod image;
 pub mod keeper;
+pub mod mount;
 mod screen;
 mod upgrade;
 
@@ -46,6 +47,12 @@ impl From<Failure> for Fault {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Message {
+    Binding(mount::Binding),
+    Page {
+        request: u64,
+        scope: mount::Scope,
+        state: mount::Page,
+    },
     Context {
         request: u64,
         pane: Id,

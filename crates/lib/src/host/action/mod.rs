@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) mod mount;
 use super::{Host, pane::Pane};
 use protocol::{
     Command, Failure, Outcome, Reply, Request, Status,
@@ -13,6 +15,10 @@ impl Host {
             return Err(Failure::Pending);
         }
         match command {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            Command::Mount { scope, action } => self.mount(actor, id, (scope, action)),
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            Command::Mount { .. } => Err(Failure::Unavailable),
             Command::Capabilities => {
                 self.reply(
                     actor,
@@ -217,7 +223,10 @@ impl Host {
                 },
             }),
         )?;
-        self.complete(actor, request, Ok(()))
+        self.complete(actor, request, Ok(()))?;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        self.bindings(actor)?;
+        Ok(())
     }
 
     pub(super) fn reply(

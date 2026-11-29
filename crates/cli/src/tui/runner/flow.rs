@@ -64,6 +64,19 @@ impl Runner {
     }
 
     pub(super) fn event(&mut self, event: Event) -> Result<(), Error> {
+        if self.app.reading().is_some() {
+            match event {
+                Event::Key(key) if key.kind == crossterm::event::KeyEventKind::Release => {
+                    return Ok(());
+                }
+                Event::Key(key) => {
+                    self.app.navigate(key.code);
+                    return Ok(());
+                }
+                Event::Paste(_) => return Ok(()),
+                _ => {}
+            }
+        }
         if matches!(event, Event::Paste(_)) {
             self.leader = false;
             self.app.prefix(None);

@@ -38,6 +38,14 @@ impl Runner {
         }) {
             self.submit(Command::Inspect(pane), Job::Inspect(pane))?;
         }
+        if !self.jobs.values().any(|job| matches!(job, Job::Mount))
+            && let Some(command) = self.app.query()
+        {
+            let request = self.next;
+            if self.submit(command, Job::Mount)? {
+                self.app.requested(request);
+            }
+        }
         self.inspecting()?;
         Ok(())
     }
@@ -73,6 +81,44 @@ impl Runner {
         }
         self.jobs.insert(self.next, job);
         self.next = self.next.checked_add(1).ok_or(Failure::Identity)?;
+        Ok(true)
+    }
+}
+
+impl Runner {
+    pub(super) fn mounted(&mut self, message: &Message) -> Result<bool, Error> {
+        let request = match message {
+            Message::Reply(reply) => reply.request,
+            Message::Page { request, .. } | Message::Finished { request, .. } => *request,
+            _ => return Ok(false),
+        };
+        if !matches!(self.jobs.get(&request), Some(Job::Mount)) {
+            return if matches!(message, Message::Page { .. }) {
+                Err(Failure::Target.into())
+            } else {
+                Ok(false)
+            };
+        }
+        match message {
+            Message::Reply(reply) => {
+                if let Err(reason) = reply.result {
+                    self.app.failed(request, reason.message());
+                    self.jobs.remove(&request);
+                }
+            }
+            Message::Page { scope, state, .. } => {
+                self.app.page(request, scope.clone(), state.clone())?
+            }
+            Message::Finished { result, .. } => {
+                let reason = result
+                    .as_ref()
+                    .err()
+                    .map_or("Provider page missing", |fault| fault.message.as_str());
+                self.app.failed(request, reason);
+                self.jobs.remove(&request);
+            }
+            _ => {}
+        }
         Ok(true)
     }
 }

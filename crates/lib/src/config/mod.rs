@@ -124,6 +124,44 @@ impl Default for Client {
 #[serde(default, deny_unknown_fields)]
 pub struct Host {
     pub socket: Option<PathBuf>,
+    pub providers: std::collections::BTreeMap<String, Provider>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provider {
+    pub executable: PathBuf,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+impl Host {
+    pub fn valid(&self) -> bool {
+        if self.providers.is_empty() {
+            return true;
+        }
+        cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && self.providers.len() <= 16
+            && self
+                .providers
+                .iter()
+                .all(|(name, provider)| provider.valid(name))
+    }
+}
+
+impl Provider {
+    fn valid(&self, name: &str) -> bool {
+        let named = (1..=64).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+        let bounded = self.args.len() <= 32
+            && self
+                .args
+                .iter()
+                .all(|arg| arg.len() <= 4096 && !arg.contains('\0'));
+        named && bounded && self.executable.is_absolute()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Cascade)]

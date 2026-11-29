@@ -26,6 +26,7 @@ use std::{
 use workspace::{Id, Operation};
 
 enum Job {
+    Mount,
     Ordinary,
     Header {
         refused: bool,
@@ -227,6 +228,9 @@ impl Runner {
 
     fn receive(&mut self, message: Message) -> Result<(), Error> {
         self.observed(&message);
+        if self.mounted(&message)? {
+            return Ok(());
+        }
         if self.metadata(&message)? {
             return Ok(());
         }
