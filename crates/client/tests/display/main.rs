@@ -1,3 +1,5 @@
+mod resize;
+
 use client::{App, Decor};
 use protocol::wire::{Context, Message, Screen};
 use std::time::{Duration, Instant, UNIX_EPOCH};

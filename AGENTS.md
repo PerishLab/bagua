@@ -344,8 +344,11 @@ background refusal. Prefix waiting is a separate presentation fact.
 Paints contain complete typed rows and cursor state. Diff output compares only
 with the last completely written paint; an offered or coalesced paint is never
 the baseline. Copy effects stay between complete frames and preserve that
-baseline. Geometry changes refresh the full display; unchanged pictures emit no
-bytes, and time/metadata refresh follows the declared bounded interval.
+baseline. Geometry changes refresh the full display. While a pane awaits a new
+screen, its last admitted screen may paint inside the current content rectangle.
+The cursor, mouse routing and history continue to require a current screen.
+Unchanged pictures emit no bytes, and time/metadata refresh follows the declared
+bounded interval.
 
 
 Presentation has two layers: bounded bar placement and pure compiled templates.

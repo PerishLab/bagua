@@ -77,10 +77,14 @@ impl App {
             row.label(span, &text, tone(false, 0, active));
             return;
         }
-        let Some(screen) = self.screen(place.pane) else {
+        let Some(screen) = self.painted(place.pane) else {
             return;
         };
-        for x in 0..screen.extent.width() {
+        if y >= screen.extent.height() {
+            return;
+        }
+        let columns = screen.extent.width().min(place.rect.geometry.columns());
+        for x in 0..columns {
             let Some(local) = (place.rect.x + x).checked_sub(self.offset.x) else {
                 continue;
             };
@@ -95,6 +99,10 @@ impl App {
                     || (cell.width == 2 && selection.contains(place.pane, Point { x: x + 1, y }))
             });
             cell.style.inverse ^= selected;
+            if cell.width == 2 && x + 1 == columns {
+                cell.text.clear();
+                cell.width = 1;
+            }
             row.put(local, cell);
         }
     }
