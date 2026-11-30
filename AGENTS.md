@@ -407,3 +407,9 @@ belong to individual providers within that selection. Joined readers consume bou
 confirmation belongs to the host, while page stacks and selection belong to
 each client. Clear, rebind, retirement and host replacement invalidate old
 reads. Only fixed host configuration supplies executable paths and arguments.
+
+A Linux controller may follow the dedicated local Codex frontend offered by
+the pane foreground process. Its connection and grant generation scope
+status line samples. A changed or expired thread invalidates every domain
+page together. Last-seen time belongs to the frontend sample and confirmation
+time belongs to each provider. Shared app-servers use manual selection.

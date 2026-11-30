@@ -118,10 +118,10 @@ impl Service {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             };
-            if super::socket::peer(&stream).is_err() {
+            let Ok(pid) = super::socket::peer(&stream) else {
                 continue;
-            }
-            let actor = match self.host.connect() {
+            };
+            let actor = match self.host.peer(pid) {
                 Ok(actor) => actor,
                 Err(_) => continue,
             };

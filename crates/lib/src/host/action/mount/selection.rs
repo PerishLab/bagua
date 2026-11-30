@@ -19,22 +19,7 @@ impl Mounts {
             {
                 return Err(Failure::Payload);
             }
-            if !self.providers.contains_key(&source.provider) {
-                return Err(Failure::Unavailable);
-            }
-            for name in additional {
-                if !self.providers.contains_key(&name) {
-                    return Err(Failure::Unavailable);
-                }
-                if name == source.provider
-                    || binding
-                        .additional
-                        .insert(name, Default::default())
-                        .is_some()
-                {
-                    return Err(Failure::Payload);
-                }
-            }
+            binding.additional = self.domains(&source.provider, &additional)?;
             binding.source = Some(source);
         }
         let now = Instant::now();
@@ -42,9 +27,34 @@ impl Mounts {
             .domains()
             .map(|(name, _)| (name.to_owned(), now))
             .collect();
-        self.entries
-            .insert(binding.scope.pane, Entry { binding, due });
+        self.entries.insert(
+            binding.scope.pane,
+            Entry {
+                binding,
+                due,
+                follow: None,
+            },
+        );
         Ok(())
+    }
+    pub(super) fn domains(
+        &self,
+        primary: &str,
+        additional: &[String],
+    ) -> Result<BTreeMap<String, protocol::wire::mount::Summary>, Failure> {
+        if !self.providers.contains_key(primary) {
+            return Err(Failure::Unavailable);
+        }
+        let mut states = BTreeMap::new();
+        for name in additional {
+            if !self.providers.contains_key(name) {
+                return Err(Failure::Unavailable);
+            }
+            if name == primary || states.insert(name.clone(), Default::default()).is_some() {
+                return Err(Failure::Payload);
+            }
+        }
+        Ok(states)
     }
 }
 

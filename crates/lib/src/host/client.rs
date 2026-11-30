@@ -10,6 +10,8 @@ const BYTES: usize = 262_144;
 const MESSAGES: usize = 64;
 
 pub(super) struct Client {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub pid: Option<u32>,
     pub last: u64,
     pub watches: Subscriptions,
     pub wanted: BTreeMap<Id, u64>,
@@ -32,6 +34,8 @@ impl Client {
         witness: Option<wire::Witness>,
     ) -> Result<Self, Failure> {
         let mut client = Self {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            pid: None,
             last: 0,
             watches: Subscriptions::default(),
             wanted: BTreeMap::new(),

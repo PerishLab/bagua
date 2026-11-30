@@ -1,4 +1,6 @@
 mod directory;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod frontend;
 pub(crate) mod upgrade;
 
 use crate::{
@@ -156,4 +158,24 @@ fn configure(command: &mut Command, path: &Path) {
 
 pub(crate) fn location(path: &Path, managed: bool, create: bool) -> Result<PathBuf, Error> {
     Ok(directory::location(path, managed, create)?)
+}
+
+pub(crate) fn local(
+    args: &Args,
+    get: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<Result<(), Error>> {
+    #[cfg(windows)]
+    drop(get);
+    match args.selected() {
+        Action::Keeper {
+            socket,
+            pane,
+            stamp,
+        } => Some(crate::serve::keeper(socket, *pane, stamp)),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Action::Codex { generation } => Some(frontend::run(args, *generation, get)),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Action::Statusline { mailbox, actor } => Some(frontend::serve(mailbox, *actor)),
+        _ => None,
+    }
 }

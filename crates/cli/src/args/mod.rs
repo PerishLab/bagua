@@ -1,3 +1,5 @@
+mod launch;
+pub(crate) use launch::Launch;
 mod mount;
 use clap::{Args as Group, Parser, Subcommand, ValueEnum};
 
@@ -56,6 +58,15 @@ pub(crate) enum Kind {
 
 #[derive(Subcommand)]
 pub(crate) enum Action {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[command(about = "Run one local Codex frontend and offer its snapshots for this pane")]
+    Codex { generation: u64 },
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[command(hide = true)]
+    Statusline {
+        mailbox: std::path::PathBuf,
+        actor: u64,
+    },
     #[command(about = "Inspect, select or read a pane mount on this host instance")]
     Mount(mount::Mount),
     #[command(
@@ -278,16 +289,4 @@ pub(crate) enum Key {
     Right,
     Home,
     End,
-}
-
-#[derive(Group)]
-pub(crate) struct Launch {
-    #[arg(long, requires = "cwd")]
-    pub executable: Option<String>,
-    #[arg(long, requires = "executable")]
-    pub cwd: Option<String>,
-    #[arg(long = "arg", allow_hyphen_values = true, requires = "executable")]
-    pub args: Vec<String>,
-    #[arg(long = "env", requires = "executable")]
-    pub environment: Vec<String>,
 }

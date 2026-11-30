@@ -8,6 +8,8 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
             target: target(*kind, *id)?,
             name: name.clone(),
         },
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Action::Codex { .. } | Action::Statusline { .. } => return Err(Failure::Unavailable),
         Action::Config
         | Action::Enter { .. }
         | Action::Open { .. }

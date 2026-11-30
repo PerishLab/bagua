@@ -27,7 +27,7 @@ impl Host {
         }
     }
 
-    fn context(&mut self, pane: Id) -> Result<Context, Fault> {
+    pub(super) fn context(&mut self, pane: Id) -> Result<Context, Fault> {
         let process = self
             .panes
             .get_mut(&pane)

@@ -1293,3 +1293,45 @@ page, with a three-second deadline. A failure is visible to the reader.
 
 Run `cargo test --locked -p bagua-cli --test tui mount::` to repeat the Linux
 source checks with isolated hosts, PTYs and a fixed v1 fixture provider.
+
+### Follow one local Codex frontend on Linux
+
+From a foreground shell in the target pane, run `bagua codex 0` with the
+generation from `mount ... show`. Use the same Bagua binary as the host and
+put the native Codex executable on PATH. The launcher starts a dedicated
+`codex --no-daemon` TUI. Its invocation enables the experimental Custom
+status line and selects Bagua's stdio MCP provider for that process. The
+footer shows **Bagua frontend** and its connection number. These settings
+apply to this launch. For a separate Codex configuration and conversation
+history, set `CODEX_HOME` to a dedicated directory before launching.
+
+From an available controller slot, authorize the number shown in that pane.
+In this example the footer shows 4, the pane is 3, the generation is 0 and
+`lab` is both the configured provider name and the Hanlin origin namespace.
+Add `--provider NAME` for each additional configured domain to follow.
+
+```sh
+instance=$(bagua --json status | jq -c 'select(.Status).Status.state.instance')
+bagua --control 1 mount 3 --instance "$instance" follow 0 4 lab lab
+bagua --session 1 mount 3 --instance "$instance" show
+```
+
+The host checks that the offering connection's Linux peer PID owns the
+pane's foreground process group. The launcher gives its direct TUI a
+private mailbox and accepts status line reads from providers parented by
+that child. A grant covers one host instance, pane, connection and offered
+generation. All selected domains switch together. Prefix **m** opens the
+existing read-only browser. Manual binding or clearing at the displayed
+generation revokes the grant. A fresh launch and grant are required after
+host replacement.
+
+**Last seen** gives the UTC time of the most recent frontend sample.
+**Confirmed** gives the time the domain provider last returned its summary.
+Without a fresh sample for five seconds the pane shows **session unknown**,
+clears all domain pages and can accept a new sample from the same frontend.
+Disconnecting the launcher ends the grant. Codex 0.172.0 samples about once
+per second and can stop after a failed read. Reselect the provider via
+`/statusline` if needed. A shared or remote app-server supplies no per-reader
+pane identity. Use manual selection for those deployments. Exact tracking
+would require the selecting TUI to publish ordered selection, clear and
+disconnect events with a verifiable per-client identity.

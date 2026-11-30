@@ -76,13 +76,8 @@ fn main() -> ExitCode {
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))]
-    if let args::Action::Keeper {
-        socket,
-        pane,
-        stamp,
-    } = args.selected()
-    {
-        return match serve::keeper(socket, *pane, stamp) {
+    if let Some(result) = startup::local(&args, |key| std::env::var_os(key)) {
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 report(error, args.json, args.request);

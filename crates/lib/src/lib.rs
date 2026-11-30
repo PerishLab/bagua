@@ -1,4 +1,9 @@
 pub mod config;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn sampled() -> u64 {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+}
 mod host;
 pub mod ipc;
 pub mod keeper;
