@@ -19,6 +19,7 @@ impl Paint {
 
     pub(crate) fn render(&self, previous: Option<&Self>) -> Vec<u8> {
         let initial = previous.is_none();
+        let visible = previous.is_some_and(|old| old.cursor.is_some());
         let previous = previous.filter(|old| old.extent == self.extent);
         let changed: Vec<_> = self
             .rows
@@ -33,7 +34,10 @@ impl Paint {
         {
             return Vec::new();
         }
-        let mut output = String::from("\x1b[?2026h\x1b[?25l");
+        let mut output = String::from("\x1b[?2026h");
+        if self.cursor.is_none() && (initial || visible) {
+            output.push_str("\x1b[?25l");
+        }
         if previous.is_none_or(|old| old.tracking != self.tracking) {
             output.push_str(match self.tracking {
                 Tracking::Off => "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
@@ -49,7 +53,10 @@ impl Paint {
         }
         output.push_str("\x1b[0m");
         if let Some(point) = self.cursor {
-            output.push_str(&format!("\x1b[{};{}H\x1b[?25h", point.y + 1, point.x + 1));
+            output.push_str(&format!("\x1b[{};{}H", point.y + 1, point.x + 1));
+            if !visible {
+                output.push_str("\x1b[?25h");
+            }
         }
         output.push_str("\x1b[?2026l");
         output.into_bytes()

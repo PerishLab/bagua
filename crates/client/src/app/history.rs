@@ -171,4 +171,24 @@ impl App {
             self.past.request = None;
         }
     }
+
+    pub(super) fn refusal(&mut self, request: u64, code: &str, fallback: &str) {
+        if self.past.request != Some(request) || code != Failure::Baseline.code() {
+            self.finished(request);
+            self.error(fallback);
+            return;
+        }
+        let scoped = self
+            .past
+            .wanted
+            .as_ref()
+            .is_some_and(|(_, read)| read.scope.is_some());
+        self.finished(request);
+        if scoped {
+            self.live();
+            self.error("History expired. Scroll up to reopen");
+        } else {
+            self.error("No scrollback retained in this pane");
+        }
+    }
 }

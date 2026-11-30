@@ -9,7 +9,7 @@ use workspace::{Operation, Placement};
 
 impl App {
     pub fn mouse(&mut self, event: MouseEvent) -> Result<Vec<Command>, Failure> {
-        if !self.mouse.enabled {
+        if !self.mouse.enabled || self.projection().is_some() {
             self.cancel();
             return Ok(Vec::new());
         }

@@ -3,11 +3,12 @@ mod checks;
 mod context;
 mod format;
 mod paint;
+mod resize;
 mod row;
 mod status;
 use crate::{App, app::preferences::Component};
 pub use paint::Paint;
-use protocol::Failure;
+use protocol::{Failure, wire::Screen};
 use row::{Row, tone};
 use terminal::{Extent, Point};
 use workspace::Placement;
@@ -19,7 +20,11 @@ impl App {
 
     pub fn paint(&self) -> Result<Paint, Failure> {
         let mut body = Vec::new();
-        let places = self.placements()?;
+        let projection = self.projection();
+        let places = match projection {
+            Some(place) => vec![place],
+            None => self.placements()?,
+        };
         for y in 0..self.viewport.height() {
             let mut row = Row::new(self.viewport.width());
             let world = y + self.offset.y;
@@ -40,7 +45,7 @@ impl App {
         };
         let extent =
             Extent::new(self.viewport.width(), rows.len() as u16).ok_or(Failure::Capacity)?;
-        let mut cursor = self.cursor()?;
+        let mut cursor = self.cursor(&places);
         if let Some(point) = &mut cursor {
             point.y += self.decor.status.inset();
         }
@@ -80,6 +85,7 @@ impl App {
         let Some(screen) = self.painted(place.pane) else {
             return;
         };
+        let y = y + origin(screen, place);
         if y >= screen.extent.height() {
             return;
         }
@@ -201,31 +207,32 @@ impl App {
         }
     }
 
-    fn cursor(&self) -> Result<Option<Point>, Failure> {
-        let Some(focus) = self.focus() else {
-            return Ok(None);
-        };
+    fn cursor(&self, places: &[Placement]) -> Option<Point> {
+        let focus = self.focus()?;
         if self.reading().is_some() {
-            return Ok(None);
+            return None;
         }
-        let Some(screen) = self.screen(focus) else {
-            return Ok(None);
-        };
+        let screen = self.painted(focus)?;
         if !screen.cursor.visible || self.selection.is_some() || self.history(focus).is_some() {
-            return Ok(None);
+            return None;
         }
-        let Some(place) = self.placements()?.into_iter().find(|p| p.pane == focus) else {
-            return Ok(None);
-        };
+        let place = *places.iter().find(|p| p.pane == focus)?;
+        if screen.extent.width() != place.rect.geometry.columns() {
+            return None;
+        }
         let point = screen.cursor.position;
-        let Some(x) = (place.rect.x + point.x).checked_sub(self.offset.x) else {
-            return Ok(None);
-        };
-        let Some(y) = (place.rect.y + point.y).checked_sub(self.offset.y) else {
-            return Ok(None);
-        };
-        Ok((x < self.viewport.width() && y < self.viewport.height()).then_some(Point { x, y }))
+        let x = (place.rect.x + point.x).checked_sub(self.offset.x)?;
+        let y = (place.rect.y + point.y - origin(screen, place)).checked_sub(self.offset.y)?;
+        (x < self.viewport.width() && y < self.viewport.height()).then_some(Point { x, y })
     }
+}
+
+fn origin(screen: &Screen, place: Placement) -> u16 {
+    screen
+        .cursor
+        .position
+        .y
+        .saturating_sub(place.rect.geometry.rows() - 1)
 }
 
 fn heading(place: Placement) -> u16 {
