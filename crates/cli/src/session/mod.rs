@@ -1,4 +1,5 @@
 mod inspect;
+mod upgrade;
 
 use crate::{args::Args, error::Error};
 use bagua::ipc::Connection;
@@ -16,6 +17,7 @@ enum Output {
 }
 
 struct Greeting {
+    version: u16,
     actor: workspace::Id,
     canvas: workspace::Geometry,
     identity: Option<protocol::wire::Image>,
@@ -33,7 +35,7 @@ pub(crate) struct Session {
     pub identity: Option<protocol::wire::Image>,
     pub instance: Option<[u8; 16]>,
     pub witness: Option<protocol::wire::Witness>,
-    pub upgrade: protocol::wire::Upgrade,
+    upgrade: protocol::wire::Upgrade,
     pub drift: bool,
     pub qualified: bool,
     pub next: u64,
@@ -54,14 +56,22 @@ impl Session {
         Self::adopt(connection, args)
     }
 
+    pub fn adopt(connection: Connection, args: &Args) -> Result<Self, Error> {
+        Self::receive(connection, args, false).map(|(session, _)| session)
+    }
+
     #[locus::trace(with = crate::observation::view(), frame = context)]
-    pub fn adopt(mut connection: Connection, args: &Args) -> Result<Self, Error> {
+    fn receive(
+        mut connection: Connection,
+        args: &Args,
+        migrating: bool,
+    ) -> Result<(Self, u16), Error> {
         if args.request == 0 {
             return Err(Failure::Identity.into());
         }
         let greeting = match connection.receive()? {
             Message::Hello {
-                version: protocol::VERSION,
+                version,
                 client,
                 canvas,
                 identity,
@@ -69,6 +79,7 @@ impl Session {
                 witness,
                 upgrade,
             } => Greeting {
+                version,
                 actor: client,
                 canvas,
                 identity,
@@ -78,8 +89,12 @@ impl Session {
             },
             _ => return Err(Failure::Version.into()),
         };
+        let version = greeting.version;
+        if version != protocol::VERSION && !(migrating && greeting.migratable()) {
+            return Err(Failure::Version.into());
+        }
         crate::observation::event::Scope(context.as_ref()).connection(greeting.actor);
-        Ok(Self {
+        let session = Self {
             connection,
             scope: context,
             actor: greeting.actor,
@@ -94,7 +109,8 @@ impl Session {
             qualified: false,
             next: args.request,
             json: args.json,
-        })
+        };
+        Ok((session, version))
     }
 
     pub fn bounded(&self, timeout: std::time::Duration) -> Result<(), Error> {

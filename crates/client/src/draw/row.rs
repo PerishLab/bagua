@@ -123,7 +123,7 @@ impl Row {
     }
 
     pub fn encode(&self, y: u16) -> String {
-        let mut output = format!("\x1b[0m\x1b[{};1H\x1b[2K", y + 1);
+        let mut output = format!("\x1b[0m\x1b[{};1H", y + 1);
         let mut previous = None;
         for cell in &self.cells {
             if cell.width == 0 {

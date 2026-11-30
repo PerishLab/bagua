@@ -393,8 +393,12 @@ keeper is gone). Explicit `bagua shutdown` and pane `close` still send
 `keeper/v1` `Terminate` to reclaim the keeper and child process tree. Interactive
 clients enter a distinct `Reconnecting` state on host restart, discard pending
 intents without replay, reset cursors/catalog on new host `instance`, and rejoin
-strictly as Observer with an explicit `Acquire` prompt. Formal qualification and
-installed consumption belong to the release parent and independent Seatrial Scene.
+a compatible host strictly as Observer with an explicit `Acquire` prompt. The
+Wire 11 upgrade command alone accepts a witnessed Wire 10 host with a known
+instance and keeper handoff and manifest support. Its only Wire 10 request is
+the retained drain. All traffic to the replacement uses Wire 11. Formal
+qualification and installed consumption belong to the release parent and
+independent Seatrial Scene.
 
 Linux read-only mounts belong to a running pane on one host instance.
 The session controller atomically selects an explicit origin and configured

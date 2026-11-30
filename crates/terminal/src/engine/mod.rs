@@ -71,7 +71,9 @@ impl Engine {
         }
         let revision = self.revision.next().ok_or(Failure::Revision)?;
         let epoch = self.epoch.checked_add(1).ok_or(Failure::Revision)?;
-        self.parser.set_size(extent.height, extent.width);
+        self.parser
+            .screen_mut()
+            .set_size(extent.height, extent.width);
         self.parser.callbacks_mut().columns = extent.width();
         self.extent = extent;
         self.revision = revision;

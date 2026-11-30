@@ -88,6 +88,37 @@ fn geometry() {
 }
 
 #[test]
+fn repaint() {
+    let full = Extent::new(12, 4).unwrap();
+    let short = Extent::new(12, 2).unwrap();
+    let mut engine = Engine::new(full, 20).unwrap();
+    engine.feed(b"saved\r\n").unwrap();
+    let frame = b"view1\r\nview2\r\nview3\r\nview4";
+    engine.feed(frame).unwrap();
+    let before = engine.history().range();
+    assert_eq!(before.next, 1);
+
+    for _ in 0..3 {
+        engine.resize(short).unwrap();
+        engine.resize(full).unwrap();
+        engine.feed(b"\x1b[H").unwrap();
+        engine.feed(frame).unwrap();
+    }
+    assert_eq!(engine.history().range().next, before.next);
+    assert_eq!(
+        engine.history().page(before.first, 1).unwrap()[0].text(),
+        "saved"
+    );
+
+    engine.feed(b"\r\n").unwrap();
+    assert_eq!(engine.history().range().next, before.next + 1);
+    assert_eq!(
+        engine.history().page(before.next, 1).unwrap()[0].text(),
+        "view1"
+    );
+}
+
+#[test]
 fn clearing() {
     let mut engine = Engine::new(Extent::new(8, 2).unwrap(), 20).unwrap();
     engine.feed(b"one\r\ntwo\r\n").unwrap();
