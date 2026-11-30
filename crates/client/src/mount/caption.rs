@@ -1,0 +1,55 @@
+use super::*;
+use protocol::wire::mount::Summary;
+use std::ops::Range;
+
+pub(super) fn stamp(state: &Summary) -> String {
+    state.confirmed.map_or_else(
+        || "pending".into(),
+        |t| {
+            format!(
+                "confirmed {:02}:{:02}:{:02}Z",
+                t / 3600 % 24,
+                t / 60 % 60,
+                t % 60
+            )
+        },
+    )
+}
+
+pub(super) fn status(state: &Summary) -> &str {
+    state.error.as_deref().unwrap_or(&state.summary)
+}
+
+impl App {
+    pub(crate) fn captions(&self, pane: Id, span: Range<u16>) -> Vec<(Range<u16>, &str, String)> {
+        let Some(binding) = self.mounts.bindings.get(&pane) else {
+            return Vec::new();
+        };
+        let Some(source) = &binding.source else {
+            return Vec::new();
+        };
+        let mut session: String = source.origin.session.chars().take(12).collect();
+        if session != source.origin.session {
+            session.push('…');
+        }
+        let count = binding.additional.len() + 1;
+        let width = usize::from(span.end - span.start);
+        let edge = |i| span.start + (width * i / count) as u16;
+        binding
+            .domains()
+            .enumerate()
+            .map(|(i, (name, state))| {
+                let label = if count == 1 {
+                    format!(
+                        "Selected session {session} · {name} · {} · {}",
+                        status(state),
+                        stamp(state)
+                    )
+                } else {
+                    format!("{name} · {} · {session} · {}", status(state), stamp(state))
+                };
+                (edge(i)..edge(i + 1), name, label)
+            })
+            .collect()
+    }
+}

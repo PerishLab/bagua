@@ -1,5 +1,6 @@
 mod provider;
 mod refresh;
+mod selection;
 
 use super::Host;
 use crate::config::Provider;
@@ -26,11 +27,12 @@ pub(in crate::host) struct Mounts {
 
 struct Entry {
     binding: Binding,
-    due: Instant,
+    due: BTreeMap<String, Instant>,
 }
 
 struct Job {
     scope: Scope,
+    provider: String,
     reader: Option<(Id, u64)>,
     task: JoinHandle<Result<Page, Fault>>,
 }
@@ -50,32 +52,47 @@ impl Mounts {
             .any(|job| job.reader.is_some_and(|(id, _)| id == actor))
     }
 
+    fn room(&self, name: &str, limit: usize) -> bool {
+        self.providers.len() == 1
+            || self.jobs.iter().filter(|job| job.provider == name).count() < limit
+    }
+
     fn spawn(
         &mut self,
-        scope: Scope,
+        target: (Scope, String),
         reader: Option<(Id, u64)>,
         location: Location,
     ) -> Result<(), Failure> {
-        if self.jobs.len() >= 4 {
+        let (scope, name) = target;
+        if self.jobs.len() >= 4 || !self.room(&name, 3) {
             return Err(Failure::Capacity);
         }
-        let source = self
+        let binding = &self
             .entries
             .get(&scope.pane)
-            .and_then(|entry| entry.binding.source.as_ref())
-            .ok_or(Failure::Target)?;
+            .ok_or(Failure::Target)?
+            .binding;
+        if !binding.domains().any(|(domain, _)| domain == name) {
+            return Err(Failure::Target);
+        }
+        let origin = binding
+            .source
+            .as_ref()
+            .ok_or(Failure::Target)?
+            .origin
+            .clone();
         let provider = self
             .providers
-            .get(&source.provider)
+            .get(&name)
             .ok_or(Failure::Unavailable)?
             .clone();
-        let origin = source.origin.clone();
         let task = std::thread::Builder::new()
             .name("bagua-provider".into())
             .spawn(move || provider::query(provider, origin, location))
             .map_err(|_| Failure::Native)?;
         self.jobs.push(Job {
             scope,
+            provider: name,
             reader,
             task,
         });
@@ -111,15 +128,11 @@ impl Host {
                 .entries
                 .get(&pane)
                 .map(|entry| entry.binding.clone())
-                .unwrap_or(Binding {
-                    scope: Scope {
+                .unwrap_or_else(|| {
+                    Binding::empty(Scope {
                         generation: current,
                         ..scope
-                    },
-                    source: None,
-                    summary: String::new(),
-                    confirmed: None,
-                    error: None,
+                    })
                 });
             self.reply(actor, request, Ok(Status::Admitted))?;
             self.deliver(actor, Message::Binding(binding))?;
@@ -135,66 +148,59 @@ impl Host {
         {
             return Err(Failure::Target);
         }
-        match action {
+        let (source, additional) = match action {
             Action::Show => unreachable!(),
-            Action::Select(source) => {
-                let (session, _) = self.world.location(Target::Pane(pane))?;
-                self.world
-                    .session(session)
-                    .ok_or(Failure::Target)?
-                    .require(actor)?;
-                self.select(scope, source)?;
-                self.reply(actor, request, Ok(Status::Admitted))?;
-                let message = Message::Binding(self.mounts.entries[&pane].binding.clone());
-                self.announce(pane, message.clone())?;
-                self.deliver(actor, message)?;
-                self.complete(actor, request, Ok(()))
-            }
+            Action::Select(source) => (source, Vec::new()),
+            Action::Bind { source, additional } => (Some(source), additional),
             Action::Read(location) => {
-                if !location.valid() {
-                    return Err(Failure::Payload);
-                }
-                if self.mounts.pending(actor) {
-                    return Err(Failure::Pending);
-                }
-                self.mounts.spawn(scope, Some((actor, request)), location)?;
-                self.reply(actor, request, Ok(Status::Admitted))
+                let name = self
+                    .mounts
+                    .entries
+                    .get(&pane)
+                    .and_then(|entry| entry.binding.source.as_ref())
+                    .ok_or(Failure::Target)?
+                    .provider
+                    .clone();
+                return self.query(actor, request, (scope, name, location));
             }
-        }
+            Action::Query { provider, location } => {
+                return self.query(actor, request, (scope, provider, location));
+            }
+        };
+        let (session, _) = self.world.location(Target::Pane(pane))?;
+        self.world
+            .session(session)
+            .ok_or(Failure::Target)?
+            .require(actor)?;
+        self.mounts.select(scope, source, additional)?;
+        self.reply(actor, request, Ok(Status::Admitted))?;
+        let message = Message::Binding(self.mounts.entries[&pane].binding.clone());
+        self.announce(pane, message.clone())?;
+        self.deliver(actor, message)?;
+        self.complete(actor, request, Ok(()))
     }
 
-    fn select(&mut self, mut scope: Scope, source: Option<Source>) -> Result<(), Failure> {
-        if let Some(source) = &source {
-            if !self.mounts.providers.contains_key(&source.provider) {
-                return Err(Failure::Unavailable);
-            }
-            let origin = &source.origin;
-            if [&origin.runtime, &origin.namespace, &origin.session]
-                .into_iter()
-                .any(|value| {
-                    value.is_empty() || value.len() > 256 || value.chars().any(char::is_control)
-                })
-            {
-                return Err(Failure::Payload);
-            }
+    fn query(
+        &mut self,
+        actor: Id,
+        request: u64,
+        target: (Scope, String, Location),
+    ) -> Result<(), Failure> {
+        let (scope, name, location) = target;
+        if !location.valid() {
+            return Err(Failure::Payload);
         }
-        scope.generation = scope.generation.checked_add(1).ok_or(Failure::Capacity)?;
-        let pane = scope.pane;
-        let binding = Binding {
-            scope,
-            source,
-            summary: String::new(),
-            confirmed: None,
-            error: None,
-        };
-        self.mounts.entries.insert(
-            pane,
-            Entry {
-                binding,
-                due: Instant::now(),
-            },
-        );
-        Ok(())
+        if self
+            .mounts
+            .jobs
+            .iter()
+            .any(|job| job.provider == name && job.reader.is_some_and(|(id, _)| id == actor))
+        {
+            return Err(Failure::Pending);
+        }
+        self.mounts
+            .spawn((scope, name), Some((actor, request)), location)?;
+        self.reply(actor, request, Ok(Status::Admitted))
     }
 
     pub(in crate::host) fn bindings(&mut self, actor: Id) -> Result<(), Failure> {

@@ -26,7 +26,7 @@ use std::{
 use workspace::{Id, Operation};
 
 enum Job {
-    Mount,
+    Mount(String),
     Ordinary,
     Header {
         refused: bool,

@@ -21,6 +21,11 @@ enum Operation {
         runtime: String,
         namespace: String,
         session: String,
+        #[arg(
+            long = "provider",
+            help = "Additional provider for this origin (repeatable)"
+        )]
+        additional: Vec<String>,
     },
     Clear {
         generation: u64,
@@ -30,6 +35,8 @@ enum Operation {
         #[arg(default_value = "root")]
         page: String,
         cursor: Option<String>,
+        #[arg(long, help = "Read this selected provider (defaults to the primary)")]
+        provider: Option<String>,
     },
 }
 
@@ -44,30 +51,47 @@ impl Mount {
                 generation,
                 page,
                 cursor,
-            } => (
-                *generation,
-                Action::Read(Location {
+                provider,
+            } => {
+                let location = Location {
                     page: page.clone(),
                     cursor: cursor.clone(),
-                }),
-            ),
+                };
+                let action = match provider {
+                    Some(provider) => Action::Query {
+                        provider: provider.clone(),
+                        location,
+                    },
+                    None => Action::Read(location),
+                };
+                (*generation, action)
+            }
             Operation::Bind {
                 generation,
                 provider,
                 runtime,
                 namespace,
                 session,
-            } => (
-                *generation,
-                Action::Select(Some(Source {
+                additional,
+            } => {
+                let source = Source {
                     provider: provider.clone(),
                     origin: Origin {
                         runtime: runtime.clone(),
                         namespace: namespace.clone(),
                         session: session.clone(),
                     },
-                })),
-            ),
+                };
+                let action = if additional.is_empty() {
+                    Action::Select(Some(source))
+                } else {
+                    Action::Bind {
+                        source,
+                        additional: additional.clone(),
+                    }
+                };
+                (*generation, action)
+            }
         };
         Ok(Command::Mount {
             scope: Scope {

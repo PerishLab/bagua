@@ -1246,7 +1246,24 @@ bagua --control 1 mount 3 --instance "$instance" bind 1 lab codex lab B
 bagua --control 1 mount 3 --instance "$instance" clear 2
 ```
 
-The final three bind arguments are the provider's exact runtime, namespace
+For several domains, configure each executable under its own
+`[host.providers.NAME]` section. Include the additional names on the same
+bind. All selected domains use the exact same origin and generation.
+
+```sh
+bagua --control 1 mount 3 --instance "$instance" bind 3 lab codex lab A --provider checks
+bagua --session 1 mount 3 --instance "$instance" read 4 --provider checks
+```
+
+Repeat `--provider` on bind to add more names. Duplicate and unconfigured
+names refuse the entire change. An unqualified read uses the primary
+provider. Each provider has its own summary, confirmation time and error.
+Click its section of the header to open that domain directly. With several
+domains, prefix **m** opens a list on the focused pane. Use Up/Down and
+Enter to choose a domain, including when the header is hidden or clipped.
+Backspace from its root returns to the list.
+
+The final three positional bind arguments are the provider's exact runtime, namespace
 and session. A source change advances the generation even when reselecting
 the same source. A host restart or pane retirement ends that pane's mount.
 The host refreshes the root summary about every ten seconds. The header shows

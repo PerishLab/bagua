@@ -12,6 +12,7 @@ struct Position {
 pub(crate) struct Reader {
     pub scope: Scope,
     pub request: Option<u64>,
+    pub provider: Option<String>,
     position: Position,
     stack: Vec<Position>,
     page: Option<Page>,
@@ -32,9 +33,10 @@ impl Position {
 }
 
 impl Reader {
-    pub fn new(scope: Scope) -> Self {
+    pub fn new(scope: Scope, provider: Option<String>) -> Self {
         Self {
             scope,
+            provider,
             request: None,
             position: Position::new(Location::root()),
             stack: Vec::new(),
@@ -43,6 +45,48 @@ impl Reader {
             error: None,
             expired: false,
             confirmed: None,
+        }
+    }
+
+    pub fn root(&self) -> bool {
+        !self.expired && self.stack.is_empty()
+    }
+
+    pub fn selected(&self) -> Option<&str> {
+        Some(&self.page.as_ref()?.rows.get(self.index)?.id)
+    }
+
+    pub fn menu(&mut self, binding: &protocol::wire::mount::Binding) {
+        if self.expired {
+            return;
+        }
+        let Some(source) = &binding.source else {
+            return;
+        };
+        let rows = binding
+            .domains()
+            .map(|(name, state)| protocol::wire::mount::Row {
+                id: name.into(),
+                text: format!("{name} · {}", super::caption::status(state)),
+                page: None,
+            })
+            .collect();
+        self.page = Some(Page {
+            version: 1,
+            summary: String::new(),
+            title: format!("Selected session {}", source.origin.session),
+            rows,
+            next: None,
+        });
+    }
+
+    pub fn highlight(&mut self, provider: &str) {
+        if let Some(index) = self
+            .page
+            .as_ref()
+            .and_then(|p| p.rows.iter().position(|r| r.id == provider))
+        {
+            self.index = index;
         }
     }
 
@@ -170,16 +214,17 @@ impl Reader {
         (heading, self.index.saturating_sub(count - 1))
     }
 
-    pub fn click(&mut self, size: workspace::Geometry, y: u16) {
+    pub fn click(&mut self, size: workspace::Geometry, y: u16) -> bool {
         let (heading, start) = self.window(size);
         if let Some(line) = usize::from(y).checked_sub(heading) {
             let index = start + line;
             if self.page.as_ref().is_some_and(|p| index < p.rows.len()) {
                 self.index = index;
                 self.position.offset = 0;
-                self.key(KeyCode::Enter);
+                return true;
             }
         }
+        false
     }
 
     pub fn line(&self, size: workspace::Geometry, y: u16, now: Instant) -> (String, bool) {
