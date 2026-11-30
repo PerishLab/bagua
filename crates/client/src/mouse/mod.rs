@@ -195,11 +195,7 @@ impl App {
         if !self.controller() {
             return Err(Failure::Workspace(workspace::Failure::Observer));
         }
-        let screen = self
-            .screens
-            .get(&place.pane)
-            .and_then(protocol::Replica::state)
-            .ok_or(Failure::Baseline)?;
+        let screen = self.admitted(place.pane).ok_or(Failure::Baseline)?;
         let mouse = Mouse {
             position: Point {
                 x: point

@@ -37,7 +37,7 @@ fn setup() -> (App, World) {
     (app, world)
 }
 
-fn install(app: &mut App, pane: Id, bytes: &[u8]) {
+fn screen(app: &App, pane: Id, bytes: &[u8]) -> Screen {
     let place = app
         .placements()
         .unwrap()
@@ -47,7 +47,11 @@ fn install(app: &mut App, pane: Id, bytes: &[u8]) {
     let size = place.rect.geometry;
     let mut engine = Engine::new(Extent::new(size.columns(), size.rows()).unwrap(), 0).unwrap();
     engine.feed(bytes).unwrap();
-    let mut state = Screen::from(&engine.snapshot());
+    Screen::from(&engine.snapshot())
+}
+
+fn install(app: &mut App, pane: Id, bytes: &[u8]) {
+    let mut state = screen(app, pane, bytes);
     state.revision = app.screen(pane).map_or(terminal::Revision::new(1), |old| {
         old.revision.next().unwrap()
     });
@@ -115,6 +119,7 @@ fn demand() {
 fn visibility() {
     let (mut app, mut world) = setup();
     let pane = app.focus().unwrap();
+    let revision = app.screen(pane).unwrap().revision;
     world
         .apply(
             app.actor(),
@@ -131,7 +136,10 @@ fn visibility() {
     let other = app.focus().unwrap();
     world.observe(other, State::Running).unwrap();
     app.catalog(world.snapshot()).unwrap();
-    install(&mut app, pane, b"\x1b[?1003h");
+    assert_eq!(tracking(&app), Tracking::Drag);
+    let mut state = screen(&app, pane, b"\x1b[?1003h");
+    state.revision = revision.next().unwrap();
+    app.accept(Message::Screen { pane, state }).unwrap();
     install(&mut app, other, b"hello");
     assert_ne!(app.focus(), Some(pane));
     assert_eq!(tracking(&app), Tracking::Motion);

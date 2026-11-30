@@ -8,10 +8,7 @@ mod process;
 mod timing;
 mod validate;
 
-use protocol::{
-    Failure, Replica,
-    wire::{Message, Screen},
-};
+use protocol::{Failure, wire::Message};
 use std::collections::BTreeMap;
 use terminal::{Extent, Point};
 use workspace::{Id, Placement, Session, Snapshot};
@@ -21,7 +18,7 @@ pub struct App {
     pub(super) actor: Id,
     pub(super) session: Id,
     pub(super) catalog: Option<Snapshot>,
-    pub(super) screens: BTreeMap<Id, Replica<Screen>>,
+    screens: BTreeMap<Id, install::View>,
     pub(super) viewport: Extent,
     pub(super) offset: Point,
     pub(super) selection: Option<crate::select::Selection>,
@@ -111,17 +108,6 @@ impl App {
     pub fn drifted(&self) -> bool {
         self.drift
     }
-    pub fn screen(&self, pane: Id) -> Option<&Screen> {
-        if let Some(selection) = &self.selection
-            && selection.pane == pane
-        {
-            return Some(&selection.screen);
-        }
-        if let Some(view) = self.history(pane) {
-            return Some(&view.screen);
-        }
-        self.screens.get(&pane)?.state()
-    }
     pub fn session(&self) -> Option<&Session> {
         self.catalog
             .as_ref()?
@@ -154,16 +140,6 @@ impl App {
             return Ok(Vec::new());
         };
         Ok(window.placements(session.canvas())?)
-    }
-
-    pub fn missing(&self) -> Vec<Id> {
-        self.session()
-            .into_iter()
-            .flat_map(|s| s.windows())
-            .flat_map(|w| w.panes())
-            .map(|pane| pane.id())
-            .filter(|id| !self.screens.contains_key(id))
-            .collect()
     }
 
     pub fn resize(&mut self, extent: Extent) {
@@ -260,12 +236,13 @@ impl App {
                 );
             }
         }
-        self.screens
-            .retain(|id, replica| match (extents.get(id), replica.state()) {
-                (Some(extent), Some(screen)) => *extent == screen.extent,
-                (Some(_), None) => true,
-                _ => false,
-            });
+        self.screens.retain(|id, view| {
+            let Some(extent) = extents.get(id) else {
+                return false;
+            };
+            view.resize(*extent);
+            true
+        });
         self.prune(&extents);
         self.faults.retain(|id, _| extents.contains_key(id));
         self.catalog = Some(snapshot);

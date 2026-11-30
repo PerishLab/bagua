@@ -146,7 +146,7 @@ impl App {
         {
             return Err(Failure::Payload);
         }
-        let Some(live) = self.screens.get(&pane).and_then(|replica| replica.state()) else {
+        let Some(live) = self.admitted(pane) else {
             return Ok(());
         };
         if self.focus() != Some(pane) || live.extent != view.screen.extent {
