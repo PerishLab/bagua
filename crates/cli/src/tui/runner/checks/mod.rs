@@ -98,7 +98,7 @@ fn resize() {
     runner.event(Event::Resize(56, 30)).unwrap();
     let geometry = runner.app.geometry();
     assert_eq!(geometry.rows(), 30 - runner.config.decor().status.rows());
-    runner.resized = Some(Instant::now() - Duration::from_millis(40));
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::SETTLE;
     runner.sizing().unwrap();
     assert_eq!(runner.queue.len(), 1);
     assert_eq!(

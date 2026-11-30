@@ -348,6 +348,8 @@ baseline. Geometry changes refresh the full display. While a pane awaits a new
 screen, its last admitted screen may paint inside the current content rectangle.
 The client updates its viewport on each terminal size change and coalesces reports
 to the host while the terminal dimensions settle.
+On Windows the first height-only viewport change after settling may paint
+immediately. Later changes and ordinary updates keep the normal frame cadence.
 For a controller resizing a single-pane view vertically, the provisional frame
 uses the future pane bounds. Shorter panes crop retained screen rows relative to
 the old application cursor, following the terminal engine's shrink rule.

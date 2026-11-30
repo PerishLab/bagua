@@ -14,6 +14,7 @@ use crate::error::Error;
 use bagua::ipc::Channel;
 use client::{App, Gesture, Terminal};
 use crossterm::event::Event;
+use flow::refresh::{Presentation, Resize};
 use protocol::{
     Command, Failure, Request,
     wire::{Message, Program},
@@ -64,7 +65,7 @@ pub(super) struct Runner {
     suspended: bool,
     keyboard: client::Keyboard,
     size: (u16, u16),
-    resized: Option<Instant>,
+    resized: Option<Resize>,
     pub(super) queue: VecDeque<Queued>,
     pub(super) bytes: usize,
     leaving: Option<Instant>,
@@ -128,7 +129,7 @@ impl Runner {
     }
 
     fn drive(&mut self, terminal: &mut Terminal, stop: &AtomicBool) -> Result<(), Error> {
-        let mut painted = Instant::now() - Duration::from_secs(1);
+        let mut presentation = Presentation::new(Instant::now() - Duration::from_secs(1));
         while !stop.load(Ordering::Relaxed) {
             self.recover()?;
             self.app.tick(Instant::now(), std::time::SystemTime::now());
@@ -175,15 +176,14 @@ impl Runner {
                 self.resize(size);
             }
             self.sizing()?;
-            let ready = self.app.dirty() && !self.suspended;
-            if ready && painted.elapsed() >= Duration::from_millis(16) {
+            if self.app.dirty() && !self.suspended && self.cadence(&presentation).is_zero() {
                 terminal.present(self.app.paint()?)?;
                 self.app.clean();
-                painted = Instant::now();
+                presentation.paint(self.size, Instant::now());
             }
             terminal.flush()?;
             #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-            self.pause(terminal, painted);
+            self.pause(terminal, &presentation);
             #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -198,16 +198,15 @@ impl Runner {
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    fn pause(&self, terminal: &Terminal, painted: Instant) {
+    fn pause(&self, terminal: &Terminal, presentation: &Presentation) {
         if self.leaving.is_none() && terminal.ready() {
             return;
         }
         let timeout = if self.app.dirty() && !self.suspended {
-            Duration::from_millis(16)
-                .saturating_sub(painted.elapsed())
-                .max(Duration::from_millis(1))
+            self.cadence(presentation)
+                .clamp(Duration::from_millis(1), flow::refresh::FRAME)
         } else {
-            Duration::from_millis(16)
+            flow::refresh::FRAME
         };
         let console = if self.leaving.is_none() {
             terminal.handle()
