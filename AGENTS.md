@@ -397,8 +397,9 @@ strictly as Observer with an explicit `Acquire` prompt. Formal qualification and
 installed consumption belong to the release parent and independent Seatrial Scene.
 
 Linux read-only mounts belong to a running pane on one host instance.
-The session controller selects a configured provider and explicit origin with
-an expected generation. Joined readers consume bounded provider pages. Root
+The session controller atomically selects an explicit origin and configured
+providers with an expected generation. Root confirmations, errors and page reads
+belong to individual providers within that selection. Joined readers consume bounded provider pages. Root
 confirmation belongs to the host, while page stacks and selection belong to
 each client. Clear, rebind, retirement and host replacement invalidate old
 reads. Only fixed host configuration supplies executable paths and arguments.

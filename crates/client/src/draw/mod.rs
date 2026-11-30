@@ -58,7 +58,7 @@ impl App {
         Ok(paint)
     }
 
-    fn span(&self, start: u16, end: u16) -> std::ops::Range<u16> {
+    pub(crate) fn span(&self, start: u16, end: u16) -> std::ops::Range<u16> {
         start
             .saturating_sub(self.offset.x)
             .min(self.viewport.width())
@@ -125,16 +125,19 @@ impl App {
         if !self.session().is_some_and(|session| session.header()) || world != heading(place) {
             return;
         }
-        if let Some(caption) = self.summary(place.pane) {
-            let span = self.span(
-                place.frame.x,
-                place.frame.x + place.frame.geometry.columns(),
-            );
-            row.label(
-                span,
-                &caption,
-                tone(false, 0, self.focus() == Some(place.pane)),
-            );
+        let span = self.span(
+            place.frame.x,
+            place.frame.x + place.frame.geometry.columns(),
+        );
+        let captions = self.captions(place.pane, span);
+        if !captions.is_empty() {
+            for (range, _, caption) in captions {
+                row.label(
+                    range,
+                    &caption,
+                    tone(false, 0, self.focus() == Some(place.pane)),
+                );
+            }
             return;
         }
         if self.label(row, place) {

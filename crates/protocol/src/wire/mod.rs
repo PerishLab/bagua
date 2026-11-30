@@ -51,6 +51,8 @@ pub enum Message {
     Page {
         request: u64,
         scope: mount::Scope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
         state: mount::Page,
     },
     Context {

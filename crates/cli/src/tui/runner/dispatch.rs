@@ -38,11 +38,15 @@ impl Runner {
         }) {
             self.submit(Command::Inspect(pane), Job::Inspect(pane))?;
         }
-        if !self.jobs.values().any(|job| matches!(job, Job::Mount))
+        if let Some(name) = self.app.domain()
+            && !self
+                .jobs
+                .values()
+                .any(|job| matches!(job, Job::Mount(p) if p == name))
             && let Some(command) = self.app.query()
         {
             let request = self.next;
-            if self.submit(command, Job::Mount)? {
+            if self.submit(command, Job::Mount(name.to_owned()))? {
                 self.app.requested(request);
             }
         }
@@ -92,7 +96,7 @@ impl Runner {
             Message::Page { request, .. } | Message::Finished { request, .. } => *request,
             _ => return Ok(false),
         };
-        if !matches!(self.jobs.get(&request), Some(Job::Mount)) {
+        if !matches!(self.jobs.get(&request), Some(Job::Mount(_))) {
             return if matches!(message, Message::Page { .. }) {
                 Err(Failure::Target.into())
             } else {
@@ -106,9 +110,14 @@ impl Runner {
                     self.jobs.remove(&request);
                 }
             }
-            Message::Page { scope, state, .. } => {
-                self.app.page(request, scope.clone(), state.clone())?
-            }
+            Message::Page {
+                scope,
+                provider,
+                state,
+                ..
+            } => self
+                .app
+                .page(request, (scope.clone(), provider.clone()), state.clone())?,
             Message::Finished { result, .. } => {
                 let reason = result
                     .as_ref()

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use workspace::Id;
 
 pub const BYTES: usize = 65_536;
@@ -54,15 +55,61 @@ pub enum Action {
     Show,
     Select(Option<Source>),
     Read(Location),
+    Bind {
+        source: Source,
+        additional: Vec<String>,
+    },
+    Query {
+        provider: String,
+        location: Location,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub scope: Scope,
     pub source: Option<Source>,
+    #[serde(flatten)]
+    pub state: Summary,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub additional: BTreeMap<String, Summary>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Summary {
     pub summary: String,
     pub confirmed: Option<u64>,
     pub error: Option<String>,
+}
+
+impl Binding {
+    pub fn empty(scope: Scope) -> Self {
+        Self {
+            scope,
+            source: None,
+            state: Summary::default(),
+            additional: BTreeMap::new(),
+        }
+    }
+
+    pub fn domains(&self) -> impl Iterator<Item = (&str, &Summary)> {
+        self.source
+            .iter()
+            .map(|s| (s.provider.as_str(), &self.state))
+            .chain(
+                self.additional
+                    .iter()
+                    .map(|(name, state)| (name.as_str(), state)),
+            )
+    }
+
+    pub fn state(&mut self, name: &str) -> Option<&mut Summary> {
+        if self.source.as_ref().is_some_and(|s| s.provider == name) {
+            Some(&mut self.state)
+        } else {
+            self.additional.get_mut(name)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

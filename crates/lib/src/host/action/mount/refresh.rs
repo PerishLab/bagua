@@ -22,23 +22,27 @@ impl Host {
             .mounts
             .entries
             .values()
-            .filter(|entry| {
-                entry.binding.source.is_some()
-                    && entry.due <= Instant::now()
-                    && !self
-                        .mounts
-                        .jobs
-                        .iter()
-                        .any(|job| job.reader.is_none() && job.scope == entry.binding.scope)
+            .flat_map(|entry| {
+                entry
+                    .due
+                    .iter()
+                    .map(|(name, time)| (&entry.binding.scope, name, time))
             })
-            .min_by_key(|entry| entry.due)
-            .map(|entry| entry.binding.scope.clone());
-        if let Some(scope) = due {
+            .filter(|(_, name, time)| **time <= Instant::now() && self.mounts.room(name, 2))
+            .min_by_key(|(_, _, time)| **time)
+            .map(|(scope, name, _)| (scope.clone(), name.clone()));
+        if let Some((scope, name)) = due {
             let pane = scope.pane;
-            if let Err(failure) = self.mounts.spawn(scope, None, Location::root()) {
-                let entry = self.mounts.entries.get_mut(&pane).unwrap();
-                entry.due = Instant::now() + Duration::from_secs(10);
-                entry.binding.error = Some(failure.message().into());
+            let result = self
+                .mounts
+                .spawn((scope, name.clone()), None, Location::root());
+            let entry = self.mounts.entries.get_mut(&pane).unwrap();
+            entry.due.remove(&name);
+            if let Err(failure) = result {
+                entry
+                    .due
+                    .insert(name.clone(), Instant::now() + Duration::from_secs(10));
+                entry.binding.state(&name).unwrap().error = Some(failure.message().into());
                 let message = Message::Binding(entry.binding.clone());
                 self.announce(pane, message)?;
             }
@@ -68,6 +72,7 @@ impl Host {
                         Message::Page {
                             request,
                             scope: job.scope,
+                            provider: Some(job.provider),
                             state,
                         },
                     )?;
@@ -79,16 +84,20 @@ impl Host {
         let Some(entry) = entry else {
             return Ok(());
         };
-        entry.due = Instant::now() + Duration::from_secs(10);
+        entry.due.insert(
+            job.provider.clone(),
+            Instant::now() + Duration::from_secs(10),
+        );
+        let summary = entry.binding.state(&job.provider).unwrap();
         match state {
             Ok(page) => {
-                entry.binding.confirmed = Some(crate::manifest::now());
-                entry.binding.summary = page.summary.chars().take(256).collect();
-                entry.binding.error = None;
+                summary.confirmed = Some(crate::manifest::now());
+                summary.summary = page.summary.chars().take(256).collect();
+                summary.error = None;
             }
             Err(fault) => {
-                entry.binding.error = Some(fault.message);
-                entry.binding.summary.clear();
+                summary.error = Some(fault.message);
+                summary.summary.clear();
             }
         }
         let message = Message::Binding(entry.binding.clone());

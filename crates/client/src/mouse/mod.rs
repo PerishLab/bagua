@@ -162,8 +162,16 @@ impl App {
         let Some(place) = place else {
             return Ok(None);
         };
-        if self.summary(place.pane).is_some() {
-            self.browse(place.pane)?;
+        let span = self.span(
+            place.frame.x,
+            place.frame.x + place.frame.geometry.columns(),
+        );
+        if let Some((_, name, _)) = self
+            .captions(place.pane, span)
+            .into_iter()
+            .find(|(range, _, _)| range.contains(&event.column))
+        {
+            self.browse(place.pane, Some(name.to_owned()));
             return Ok(Some(Vec::new()));
         }
         if self.controller() && self.focus() != Some(place.pane) {

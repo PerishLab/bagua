@@ -22,7 +22,7 @@ impl App {
                 return self.scroll(pane, direction.saturating_mul(rows));
             }
             Gesture::Mount => {
-                self.browse(self.focus().ok_or(Failure::Target)?)?;
+                self.browse(self.focus().ok_or(Failure::Target)?, None);
                 return Ok(Vec::new());
             }
             Gesture::Live => {

@@ -1,0 +1,103 @@
+use super::*;
+
+impl Mounts {
+    pub(super) fn select(
+        &mut self,
+        mut scope: Scope,
+        source: Option<Source>,
+        additional: Vec<String>,
+    ) -> Result<(), Failure> {
+        scope.generation = scope.generation.checked_add(1).ok_or(Failure::Capacity)?;
+        let mut binding = Binding::empty(scope);
+        if let Some(source) = source {
+            let origin = &source.origin;
+            if [&origin.runtime, &origin.namespace, &origin.session]
+                .into_iter()
+                .any(|value| {
+                    value.is_empty() || value.len() > 256 || value.chars().any(char::is_control)
+                })
+            {
+                return Err(Failure::Payload);
+            }
+            if !self.providers.contains_key(&source.provider) {
+                return Err(Failure::Unavailable);
+            }
+            for name in additional {
+                if !self.providers.contains_key(&name) {
+                    return Err(Failure::Unavailable);
+                }
+                if name == source.provider
+                    || binding
+                        .additional
+                        .insert(name, Default::default())
+                        .is_some()
+                {
+                    return Err(Failure::Payload);
+                }
+            }
+            binding.source = Some(source);
+        }
+        let now = Instant::now();
+        let due = binding
+            .domains()
+            .map(|(name, _)| (name.to_owned(), now))
+            .collect();
+        self.entries
+            .insert(binding.scope.pane, Entry { binding, due });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::wire::mount::Origin;
+
+    #[test]
+    fn atomic() {
+        let mut mounts = Mounts::default();
+        for name in ["one", "two"] {
+            mounts.providers.insert(
+                name.to_string(),
+                Provider {
+                    executable: "/bin/true".into(),
+                    args: vec![],
+                },
+            );
+        }
+        let scope = Scope {
+            instance: [0; 16],
+            pane: Id::new(3).unwrap(),
+            generation: 0,
+        };
+        let source = Source {
+            provider: "one".into(),
+            origin: Origin {
+                runtime: "runtime".into(),
+                namespace: "space".into(),
+                session: "session".into(),
+            },
+        };
+        mounts
+            .select(scope.clone(), Some(source.clone()), vec!["two".into()])
+            .unwrap();
+        let binding = mounts.entries[&scope.pane].binding.clone();
+        assert_eq!(
+            binding.domains().map(|(name, _)| name).collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+        for names in [
+            vec!["two", "one"],
+            vec!["two", "two"],
+            vec!["two", "missing"],
+        ] {
+            let result = mounts.select(
+                binding.scope.clone(),
+                Some(source.clone()),
+                names.into_iter().map(str::to_owned).collect(),
+            );
+            assert!(result.is_err());
+            assert_eq!(mounts.entries[&scope.pane].binding, binding);
+        }
+    }
+}
