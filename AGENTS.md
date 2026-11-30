@@ -348,7 +348,12 @@ baseline. Geometry changes refresh the full display. While a pane awaits a new
 screen, its last admitted screen may paint inside the current content rectangle.
 The client updates its viewport on each terminal size change and coalesces reports
 to the host while the terminal dimensions settle.
-The cursor, mouse routing and history continue to require a current screen.
+For a controller resizing a single-pane view vertically, the provisional frame
+uses the future pane bounds. Shorter panes crop retained screen rows relative to
+the old application cursor, following the terminal engine's shrink rule.
+The projected cursor follows the displayed rows. Only a change in actual
+visibility sends a cursor show or hide command. Mouse events and history reads
+continue to require authoritative coordinates.
 Unchanged pictures emit no bytes, and time/metadata refresh follows the declared
 bounded interval.
 

@@ -156,16 +156,13 @@ impl App {
             Message::Screen { pane, state } => self.install(pane, state)?,
             Message::Reply(reply) => {
                 if let Err(error) = reply.result {
-                    self.finished(reply.request);
-                    self.error(error.message());
+                    self.refusal(reply.request, error.code(), error.message());
                 }
             }
-            Message::Finished { request, result } => {
-                self.finished(request);
-                if let Err(fault) = result {
-                    self.error(fault.message);
-                }
-            }
+            Message::Finished { request, result } => match result {
+                Ok(()) => self.finished(request),
+                Err(fault) => self.refusal(request, &fault.code, &fault.message),
+            },
             Message::Process {
                 pane,
                 exited: true,

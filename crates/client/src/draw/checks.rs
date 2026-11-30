@@ -48,6 +48,32 @@ fn minutes() {
 }
 
 #[test]
+fn cursor() {
+    let mut before = app().paint().unwrap();
+    before.cursor = Some(Point { x: 1, y: 1 });
+    let mut after = before.clone();
+    after.rows[0].push('x');
+    after.cursor = Some(Point { x: 2, y: 1 });
+    let frame = String::from_utf8(after.render(Some(&before))).unwrap();
+    assert!(frame.contains("\x1b[2;3H"));
+    assert!(!frame.contains("\x1b[?25"));
+
+    after.extent = Extent::new(80, 23).unwrap();
+    let frame = String::from_utf8(after.render(Some(&before))).unwrap();
+    assert!(!frame.contains("\x1b[?25"));
+
+    let mut hidden = after.clone();
+    hidden.cursor = None;
+    let frame = String::from_utf8(hidden.render(Some(&after))).unwrap();
+    assert_eq!(frame.matches("\x1b[?25l").count(), 1);
+    assert!(!frame.contains("\x1b[?25h"));
+
+    let frame = String::from_utf8(after.render(Some(&hidden))).unwrap();
+    assert_eq!(frame.matches("\x1b[?25h").count(), 1);
+    assert!(!frame.contains("\x1b[?25l"));
+}
+
+#[test]
 fn pressure() {
     let mut app = app();
     let mut engine = terminal::Engine::new(Extent::new(80, 24).unwrap(), 0).unwrap();
