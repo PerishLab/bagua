@@ -1,3 +1,4 @@
+pub(super) mod refresh;
 use super::*;
 
 impl Runner {
@@ -106,10 +107,10 @@ impl Runner {
     }
 
     pub(super) fn sizing(&mut self) -> Result<(), Error> {
-        let Some(at) = self.resized else {
+        let Some(resize) = self.resized else {
             return Ok(());
         };
-        if at.elapsed() < std::time::Duration::from_millis(40) {
+        if resize.at.elapsed() < refresh::SETTLE {
             return Ok(());
         }
         self.resized = None;
@@ -117,8 +118,15 @@ impl Runner {
     }
 
     pub(super) fn resize(&mut self, size: (u16, u16)) {
+        if size == self.size {
+            return;
+        }
+        self.resized = Some(Resize::change(
+            Instant::now(),
+            self.size.0 == size.0,
+            self.resized,
+        ));
         self.viewport(size);
-        self.resized = Some(std::time::Instant::now());
     }
 
     pub(super) fn viewport(&mut self, (columns, rows): (u16, u16)) {
