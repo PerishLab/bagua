@@ -86,15 +86,15 @@ impl Server {
             pid: self.process.id(),
             exited: self.exit.map(convert),
         };
-        let _ = link.send(&hello);
-        if !self.ring.empty() {
-            let _ = link.send(&keeper::Event::Output(self.ring.snapshot()));
+        link.send(&hello)?;
+        for bytes in self.ring.chunks() {
+            link.send(&keeper::Event::Output(bytes.to_vec()))?;
         }
         if self.eof {
-            let _ = link.send(&keeper::Event::Eof);
+            link.send(&keeper::Event::Eof)?;
         }
         if let Some(exit) = self.exit {
-            let _ = link.send(&keeper::Event::Exit(convert(exit)));
+            link.send(&keeper::Event::Exit(convert(exit)))?;
         }
         self.link = Some(link);
         Ok(())

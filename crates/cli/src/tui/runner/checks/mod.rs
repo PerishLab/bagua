@@ -87,6 +87,30 @@ fn split(axis: workspace::Axis) -> Command {
 }
 
 #[test]
+fn resize() {
+    let (mut runner, _, _) = setup();
+    runner.app.clean();
+    runner.event(Event::Resize(56, 17)).unwrap();
+    assert!(runner.app.dirty());
+    assert_eq!(runner.app.geometry().columns(), 56);
+    assert!(runner.queue.is_empty());
+
+    runner.event(Event::Resize(56, 30)).unwrap();
+    let geometry = runner.app.geometry();
+    assert_eq!(geometry.rows(), 30 - runner.config.decor().status.rows());
+    runner.resized = Some(Instant::now() - Duration::from_millis(40));
+    runner.sizing().unwrap();
+    assert_eq!(runner.queue.len(), 1);
+    assert_eq!(
+        runner.queue[0].command,
+        Command::Workspace(Operation::Resize {
+            session: runner.app.target(),
+            geometry,
+        })
+    );
+}
+
+#[test]
 fn order() {
     let (mut runner, mut wire, _) = setup();
     let first = split(workspace::Axis::Columns);

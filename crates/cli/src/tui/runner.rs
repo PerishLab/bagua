@@ -64,7 +64,7 @@ pub(super) struct Runner {
     suspended: bool,
     keyboard: client::Keyboard,
     size: (u16, u16),
-    resized: Option<((u16, u16), Instant)>,
+    resized: Option<Instant>,
     pub(super) queue: VecDeque<Queued>,
     pub(super) bytes: usize,
     leaving: Option<Instant>,
@@ -168,14 +168,14 @@ impl Runner {
             self.channel.flush()?;
             let size = terminal.size()?;
             if self.size == (0, 0) {
-                self.size = size;
-                self.reshape(size.0, size.1)?;
+                self.viewport(size);
+                self.resized = None;
+                self.report()?;
             } else if size != self.size {
-                self.size = size;
-                self.resized = Some((size, Instant::now()));
+                self.resize(size);
             }
             self.sizing()?;
-            let ready = self.app.dirty() && !self.suspended && self.resized.is_none();
+            let ready = self.app.dirty() && !self.suspended;
             if ready && painted.elapsed() >= Duration::from_millis(16) {
                 terminal.present(self.app.paint()?)?;
                 self.app.clean();
