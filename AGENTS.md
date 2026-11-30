@@ -346,6 +346,8 @@ with the last completely written paint; an offered or coalesced paint is never
 the baseline. Copy effects stay between complete frames and preserve that
 baseline. Geometry changes refresh the full display. While a pane awaits a new
 screen, its last admitted screen may paint inside the current content rectangle.
+The client updates its viewport on each terminal size change and coalesces reports
+to the host while the terminal dimensions settle.
 The cursor, mouse routing and history continue to require a current screen.
 Unchanged pictures emit no bytes, and time/metadata refresh follows the declared
 bounded interval.
@@ -392,8 +394,10 @@ TTL-bound `SessionManifest` (deleted on consume; no pane environment persisted)
 carrying each pane's keeper endpoint and instance nonce, releases its endpoint
 before exit, and the CLI rebinds a fresh host instance that re-attaches live
 keepers directly in `State::Running` (falling back to `State::Pending` only if a
-keeper is gone). Explicit `bagua shutdown` and pane `close` still send
-`keeper/v1` `Terminate` to reclaim the keeper and child process tree. Interactive
+keeper is gone). A keeper replays its bounded raw output through consecutive
+output frames, followed by subsequent PTY output. Explicit `bagua shutdown` and
+pane `close` still send `keeper/v1` `Terminate` to reclaim the keeper and child
+process tree. Interactive
 clients enter a distinct `Reconnecting` state on host restart, discard pending
 intents without replay, reset cursors/catalog on new host `instance`, and rejoin
 a compatible host strictly as Observer with an explicit `Acquire` prompt. The

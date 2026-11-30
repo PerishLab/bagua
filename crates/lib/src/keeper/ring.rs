@@ -26,15 +26,30 @@ impl Ring {
         self.bytes.extend(chunk);
     }
 
-    pub fn snapshot(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.bytes.len());
+    pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
         let (first, second) = self.bytes.as_slices();
-        out.extend_from_slice(first);
-        out.extend_from_slice(second);
-        out
+        first.chunks(pty::CHUNK).chain(second.chunks(pty::CHUNK))
     }
+}
 
-    pub fn empty(&self) -> bool {
-        self.bytes.is_empty()
+#[cfg(test)]
+mod tests {
+    use super::{CAPACITY, Ring};
+    use protocol::wire::{encode, keeper};
+
+    #[test]
+    fn replay() {
+        let mut ring = Ring::default();
+        ring.push(&vec![199; CAPACITY - 7]);
+        ring.push(&[255; 29]);
+        let mut replayed = 0;
+        for bytes in ring.chunks() {
+            encode(&keeper::Event::Output(bytes.to_vec()), keeper::LIMIT).unwrap();
+            for &byte in bytes {
+                assert_eq!(byte, if replayed < CAPACITY - 29 { 199 } else { 255 });
+                replayed += 1;
+            }
+        }
+        assert_eq!(replayed, CAPACITY);
     }
 }

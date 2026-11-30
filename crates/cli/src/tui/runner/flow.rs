@@ -97,8 +97,7 @@ impl Runner {
                 .map(|()| Vec::new()),
             Event::Mouse(mouse) => self.mouse(mouse)?,
             Event::Resize(columns, rows) => {
-                self.size = (columns, rows);
-                self.resized = Some(((columns, rows), std::time::Instant::now()));
+                self.resize((columns, rows));
                 return Ok(());
             }
             _ => return Ok(()),
@@ -107,24 +106,36 @@ impl Runner {
     }
 
     pub(super) fn sizing(&mut self) -> Result<(), Error> {
-        let Some(((columns, rows), at)) = self.resized else {
+        let Some(at) = self.resized else {
             return Ok(());
         };
         if at.elapsed() < std::time::Duration::from_millis(40) {
             return Ok(());
         }
         self.resized = None;
-        self.reshape(columns, rows)
+        self.report()
     }
 
-    pub(super) fn reshape(&mut self, columns: u16, rows: u16) -> Result<(), Error> {
+    pub(super) fn resize(&mut self, size: (u16, u16)) {
+        self.viewport(size);
+        self.resized = Some(std::time::Instant::now());
+    }
+
+    pub(super) fn viewport(&mut self, (columns, rows): (u16, u16)) {
+        self.size = (columns, rows);
         let Some(extent) = crate::tui::extent(columns, rows, self.config.decor().status.rows())
         else {
             self.suspended = true;
-            return Ok(());
+            return;
         };
         self.suspended = false;
         self.app.resize(extent);
+    }
+
+    pub(super) fn report(&mut self) -> Result<(), Error> {
+        if self.suspended {
+            return Ok(());
+        }
         self.commands(Ok(vec![Command::Workspace(Operation::Resize {
             session: self.app.target(),
             geometry: self.app.geometry(),
