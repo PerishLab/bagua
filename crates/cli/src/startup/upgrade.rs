@@ -6,10 +6,7 @@ use crate::{
     startup::{self, Invocation},
 };
 use bagua::ipc::Connection;
-use protocol::{
-    Command, Failure,
-    wire::{Policy, Program},
-};
+use protocol::{Command, Failure, wire::Program};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -48,21 +45,8 @@ struct Upgrader<'a> {
 
 impl Upgrader<'_> {
     fn execute(&self, options: Options) -> Result<(), Error> {
-        let mut current = self.connect()?;
-        if !options.restart && !current.upgrade.handoff {
-            return Err(Error::endpoint(
-                "live handoff is not available on this platform; rerun with --restart",
-            ));
-        }
-        let handoff = current.upgrade.handoff;
-        let previous = current.instance;
-        current.call(
-            Command::Drain {
-                manifest: Some(Policy::Retain),
-            },
-            false,
-        )?;
-        drop(current);
+        let connection = Connection::connect(&self.path)?;
+        let (previous, handoff) = Session::drain(connection, self.args, options.restart)?;
         self.release(Duration::from_secs(5))?;
         let mut fresh = self.rebind(previous)?;
         let snapshot = fresh
@@ -96,14 +80,6 @@ impl Upgrader<'_> {
             );
         }
         Ok(())
-    }
-
-    fn connect(&self) -> Result<Session, Error> {
-        let conn = Connection::connect(&self.path)?;
-        conn.bounded(Duration::from_secs(2))?;
-        let session = Session::adopt(conn, self.args)?;
-        session.bounded(Duration::from_secs(10))?;
-        Ok(session)
     }
 
     fn release(&self, limit: Duration) -> Result<(), Error> {

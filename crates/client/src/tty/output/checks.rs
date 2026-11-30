@@ -82,8 +82,8 @@ fn paint(text: &str, bar: &str) -> Paint {
     Paint {
         tracking: terminal::Tracking::Drag,
         rows: vec![
-            format!("\x1b[0m\x1b[1;1H\x1b[2K{text:12}\x1b[0m"),
-            format!("\x1b[0m\x1b[2;1H\x1b[2K{bar:12}\x1b[0m"),
+            format!("\x1b[0m\x1b[1;1H{text:12}\x1b[0m"),
+            format!("\x1b[0m\x1b[2;1H{bar:12}\x1b[0m"),
         ],
         cursor: None,
         extent: terminal::Extent::new(12, 2).unwrap(),
@@ -137,13 +137,7 @@ fn baseline() {
     assert!(bytes.is_empty());
     output.present(paint("B", "Z")).unwrap();
     output.flush(&mut bytes).unwrap();
-    assert_eq!(
-        bytes
-            .windows(4)
-            .filter(|bytes| *bytes == b"\x1b[2K")
-            .count(),
-        1
-    );
+    assert_eq!(bytes.windows(3).filter(|bytes| *bytes == b";1H").count(), 1);
     assert!(!bytes.windows(4).any(|bytes| bytes == b"\x1b[2J"));
 }
 
@@ -172,7 +166,7 @@ fn modes() {
     output.present(disabled).unwrap();
     let mut bytes = Vec::new();
     output.flush(&mut bytes).unwrap();
-    assert!(!bytes.windows(4).any(|bytes| bytes == b"\x1b[2K"));
+    assert!(!bytes.windows(3).any(|bytes| bytes == b";1H"));
     engine.feed(&bytes).unwrap();
     assert_eq!(engine.modes().tracking, terminal::Tracking::Off);
 }

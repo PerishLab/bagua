@@ -26,10 +26,7 @@ fn minutes() {
     let first = app.paint().unwrap();
     let expired = first.render(Some(&notice));
     assert_eq!(
-        expired
-            .windows(4)
-            .filter(|bytes| *bytes == b"\x1b[2K")
-            .count(),
+        expired.windows(3).filter(|bytes| *bytes == b";1H").count(),
         1
     );
     assert!(!expired.windows(4).any(|bytes| bytes == b"\x1b[2J"));
@@ -43,13 +40,7 @@ fn minutes() {
         wall + Duration::from_secs(60),
     );
     let bytes = app.paint().unwrap().render(Some(&first));
-    assert_eq!(
-        bytes
-            .windows(4)
-            .filter(|bytes| *bytes == b"\x1b[2K")
-            .count(),
-        1
-    );
+    assert_eq!(bytes.windows(3).filter(|bytes| *bytes == b";1H").count(), 1);
     assert!(bytes.windows(5).any(|bytes| bytes == b"00:00"));
     assert!(bytes.starts_with(b"\x1b[?2026h"));
     assert!(bytes.ends_with(b"\x1b[?2026l"));
@@ -71,13 +62,7 @@ fn pressure() {
         .unwrap();
         let next = app.paint().unwrap();
         let frame = next.render(Some(&previous));
-        assert_eq!(
-            frame
-                .windows(4)
-                .filter(|bytes| *bytes == b"\x1b[2K")
-                .count(),
-            1
-        );
+        assert_eq!(frame.windows(3).filter(|bytes| *bytes == b";1H").count(), 1);
         assert!(frame.len() < 200);
         bytes += frame.len();
         previous = next;
@@ -85,7 +70,20 @@ fn pressure() {
     assert!(bytes < 200_000);
     assert!(app.paint().unwrap().render(Some(&previous)).is_empty());
     app.resize(Extent::new(2, 1).unwrap());
-    let resized = app.paint().unwrap().render(Some(&previous));
-    assert!(resized.windows(3).any(|bytes| bytes == b"\x1b[J"));
-    assert!(!resized.windows(4).any(|bytes| bytes == b"\x1b[2J"));
+    let next = app.paint().unwrap();
+    let resized = next.render(Some(&previous));
+    assert!(resized.windows(6).any(|bytes| bytes == b"\x1b[2;1H"));
+    assert!(!resized.windows(3).any(|bytes| bytes == b"\x1b[J"));
+    assert!(
+        !resized
+            .windows(4)
+            .any(|bytes| matches!(bytes, b"\x1b[2J" | b"\x1b[2K"))
+    );
+    let mut screen = terminal::Engine::new(next.extent, 0).unwrap();
+    screen.feed(b"\x1b[?7lXX\r\nXX").unwrap();
+    screen.feed(&resized).unwrap();
+    let mut fresh = terminal::Engine::new(next.extent, 0).unwrap();
+    fresh.feed(b"\x1b[?7l").unwrap();
+    fresh.feed(&next.render(None)).unwrap();
+    assert_eq!(screen.snapshot().contents(), fresh.snapshot().contents());
 }

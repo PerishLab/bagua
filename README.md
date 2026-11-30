@@ -94,12 +94,12 @@ extracting into a private directory; its `bagua` is the executable entry point.
 `bagua -V` reports the bound marker, while an ordinary development build reports
 its source build identity. Use the same artifact for the host and its clients.
 
-Installing an upgrade does not migrate a live host or its applications. A host
-keeps its original executable identity and wire contract. Preserve that matching
-binary/profile to return to an existing workspace, and use a fresh private
-endpoint for the new build while it remains active. Takeover transfers control
-within one compatible host; it does not convert old sessions or restart their
-programs. Keep the previous version and profile available for rollback.
+Installing an upgrade leaves the live host on its existing executable and wire
+contract. Run `bagua upgrade` from the new executable to restart the host and
+reattach its live pane keepers. The Wire 11 upgrade command can drain a Wire 10
+host with a matching witness and keeper handoff support. Connect to the
+replacement host with a Wire 11 client. Takeover transfers control within a
+compatible host. Keep the previous version and profile available for rollback.
 
 The selected ABI requires the Linux ELF loader, glibc and the executable's
 declared native shared libraries. Wharf builds the GNU target on its declared
@@ -674,8 +674,9 @@ host's startup configuration chooses retention. A connecting client's file
 cannot resize or reconfigure an existing host. Changes require a new host;
 reload refuses them. `bagua config` reports the selected budgets.
 
-Only primary screen rows that scroll off are retained. Alternate screen output
-has no scrollback. History consists of physical rows with original styles,
+History retains primary screen rows scrolled out by terminal output. Rows
+removed by a geometry change do not enter history. Alternate screen output
+has no scrollback. Retained physical rows keep their original styles,
 column counts and soft-wrap flags, without reflow on resize. Growing the live
 screen may introduce upstream blank rows; it does not restore history into the
 application screen. Narrowing a live row keeps vt100's truncation behavior.
