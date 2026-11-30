@@ -186,6 +186,13 @@ impl Host {
         &self.world
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) fn peer(&mut self, pid: u32) -> Result<Id, Failure> {
+        let actor = self.connect()?;
+        self.clients.get_mut(&actor).unwrap().pid = Some(pid);
+        Ok(actor)
+    }
+
     pub fn connect(&mut self) -> Result<Id, Failure> {
         if self.clients.len() >= CLIENTS || self.stopping.is_some() {
             return Err(Failure::Capacity);

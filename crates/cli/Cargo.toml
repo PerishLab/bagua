@@ -26,6 +26,7 @@ radicula-config.workspace = true
 radicula-process.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+tempfile = "3"
 signal-hook = "0.4"
 rustix.workspace = true
 

@@ -1,3 +1,4 @@
+mod front;
 mod provider;
 mod refresh;
 mod selection;
@@ -23,10 +24,12 @@ pub(in crate::host) struct Mounts {
     providers: BTreeMap<String, Provider>,
     entries: BTreeMap<Id, Entry>,
     jobs: Vec<Job>,
+    offers: BTreeMap<Id, Scope>,
 }
 
 struct Entry {
     binding: Binding,
+    follow: Option<front::Follow>,
     due: BTreeMap<String, Instant>,
 }
 
@@ -138,9 +141,7 @@ impl Host {
             self.deliver(actor, Message::Binding(binding))?;
             return self.complete(actor, request, Ok(()));
         }
-        if current != scope.generation {
-            return Err(Failure::Stale);
-        }
+
         if self
             .world
             .pane(pane)
@@ -148,10 +149,27 @@ impl Host {
         {
             return Err(Failure::Target);
         }
-        let (source, additional) = match action {
+        if let Action::Sample(sample) = action {
+            self.sample(actor, &scope, sample)?;
+            self.reply(actor, request, Ok(Status::Admitted))?;
+            return self.complete(actor, request, Ok(()));
+        }
+        if current != scope.generation {
+            return Err(Failure::Stale);
+        }
+        match action {
             Action::Show => unreachable!(),
-            Action::Select(source) => (source, Vec::new()),
-            Action::Bind { source, additional } => (Some(source), additional),
+            Action::Sample(_) => unreachable!(),
+            Action::Offer => {
+                let pid = self.clients[&actor].pid.ok_or(Failure::Identity)?;
+                if self.context(pane).map_err(|_| Failure::Unavailable)?.pid != pid {
+                    return Err(Failure::Target);
+                }
+                self.mounts.offers.insert(actor, scope);
+                self.reply(actor, request, Ok(Status::Admitted))?;
+                return self.complete(actor, request, Ok(()));
+            }
+            Action::Select(_) | Action::Bind { .. } | Action::Follow { .. } => {}
             Action::Read(location) => {
                 let name = self
                     .mounts
@@ -172,7 +190,14 @@ impl Host {
             .session(session)
             .ok_or(Failure::Target)?
             .require(actor)?;
-        self.mounts.select(scope, source, additional)?;
+        match action {
+            Action::Select(source) => self.mounts.select(scope, source, Vec::new())?,
+            Action::Bind { source, additional } => {
+                self.mounts.select(scope, Some(source), additional)?
+            }
+            Action::Follow { actor, domain } => self.follow(scope, actor, domain)?,
+            _ => unreachable!(),
+        }
         self.reply(actor, request, Ok(Status::Admitted))?;
         let message = Message::Binding(self.mounts.entries[&pane].binding.clone());
         self.announce(pane, message.clone())?;
@@ -208,7 +233,10 @@ impl Host {
             .mounts
             .entries
             .iter()
-            .filter(|(pane, entry)| entry.binding.source.is_some() && self.watching(actor, **pane))
+            .filter(|(pane, entry)| {
+                (entry.binding.source.is_some() || entry.binding.front.is_some())
+                    && self.watching(actor, **pane)
+            })
             .map(|(_, entry)| entry.binding.clone())
             .collect();
         for state in states {

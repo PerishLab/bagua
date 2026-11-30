@@ -53,6 +53,12 @@ pub struct Scope {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     Show,
+    Offer,
+    Follow {
+        actor: Id,
+        domain: Domain,
+    },
+    Sample(Sample),
     Select(Option<Source>),
     Read(Location),
     Bind {
@@ -66,7 +72,42 @@ pub enum Action {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Front {
+    Waiting,
+    Confirmed(u64),
+    Lost,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Domain {
+    pub provider: String,
+    pub namespace: String,
+    pub additional: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sample {
+    pub stamp: u64,
+    pub thread: Option<String>,
+}
+
+impl Sample {
+    pub fn valid(value: &str) -> bool {
+        value.len() == 36
+            && value.bytes().enumerate().all(|(index, byte)| {
+                if [8, 13, 18, 23].contains(&index) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_hexdigit()
+                }
+            })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<Front>,
     pub scope: Scope,
     pub source: Option<Source>,
     #[serde(flatten)]
@@ -86,6 +127,7 @@ impl Binding {
     pub fn empty(scope: Scope) -> Self {
         Self {
             scope,
+            front: None,
             source: None,
             state: Summary::default(),
             additional: BTreeMap::new(),

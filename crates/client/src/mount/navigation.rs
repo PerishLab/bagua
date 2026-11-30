@@ -8,7 +8,11 @@ impl App {
             return;
         };
         let Some(source) = binding.source.as_ref() else {
-            self.status("No selected session for this pane");
+            let message = binding.front.as_ref().map_or_else(
+                || "No selected session for this pane".into(),
+                |_| caption::label(&binding.front),
+            );
+            self.status(message);
             return;
         };
         let provider = provider.or_else(|| {
@@ -43,7 +47,8 @@ impl App {
                 let selected = binding.domains().find(|(n, _)| Some(*n) == name);
                 if let Some((name, state)) = selected {
                     self.status(format!(
-                        "Selected session {}/{}/{} · {name} · {}",
+                        "{} {}/{}/{} · {name} · {}",
+                        caption::label(&binding.front),
                         source.origin.runtime,
                         source.origin.namespace,
                         source.origin.session,

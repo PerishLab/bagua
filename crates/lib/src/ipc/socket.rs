@@ -47,12 +47,12 @@ fn owned(metadata: &fs::Metadata) -> bool {
         && metadata.mode() & 0o077 == 0
 }
 
-pub(crate) fn peer(stream: &UnixStream) -> io::Result<()> {
+pub(crate) fn peer(stream: &UnixStream) -> io::Result<u32> {
     let credentials = rustix::net::sockopt::socket_peercred(stream)?;
     if credentials.uid != rustix::process::geteuid() {
         return Err(io::Error::other("socket peer belongs to another user"));
     }
-    Ok(())
+    Ok(credentials.pid.as_raw_pid() as u32)
 }
 
 impl Socket {

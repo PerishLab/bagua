@@ -1,6 +1,6 @@
 use protocol::{
     Command, Failure,
-    wire::mount::{Action, Location, Origin, Scope, Source},
+    wire::mount::{Action, Domain, Location, Origin, Scope, Source},
 };
 
 #[derive(clap::Args)]
@@ -15,6 +15,15 @@ pub(crate) struct Mount {
 #[derive(clap::Subcommand)]
 enum Operation {
     Show,
+    #[command(about = "Follow an offered frontend connection for this pane")]
+    Follow {
+        generation: u64,
+        actor: u64,
+        provider: String,
+        namespace: String,
+        #[arg(long = "provider")]
+        additional: Vec<String>,
+    },
     Bind {
         generation: u64,
         provider: String,
@@ -45,6 +54,23 @@ impl Mount {
         let instance = instance(&self.instance).ok_or(Failure::Identity)?;
         let pane = Command::identity(self.pane)?;
         let (generation, action) = match &self.operation {
+            Operation::Follow {
+                generation,
+                actor,
+                provider,
+                namespace,
+                additional,
+            } => (
+                *generation,
+                Action::Follow {
+                    actor: Command::identity(*actor)?,
+                    domain: Domain {
+                        provider: provider.clone(),
+                        namespace: namespace.clone(),
+                        additional: additional.clone(),
+                    },
+                },
+            ),
             Operation::Show => (0, Action::Show),
             Operation::Clear { generation } => (*generation, Action::Select(None)),
             Operation::Read {

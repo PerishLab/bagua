@@ -6,6 +6,7 @@ impl Host {
                 .pane(*id)
                 .is_some_and(|p| p.state() == workspace::State::Running)
         });
+        self.expire()?;
         while let Some(index) = self
             .mounts
             .jobs
