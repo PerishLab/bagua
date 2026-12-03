@@ -1,7 +1,8 @@
 mod error;
+mod io;
 mod launch;
 mod lifecycle;
-mod types;
+mod size;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
@@ -14,11 +15,12 @@ mod unsupported;
 mod windows;
 
 pub use error::{Failure, Stage};
+pub use io::{CHUNK, Interest, Ready, Transfer};
 pub use launch::Launch;
-pub use lifecycle::{Event, Lifecycle, State, Transition};
+pub use lifecycle::{Context, Event, Exit, GRACE, Lifecycle, State, Status, Transition};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use linux::Process;
-pub use types::{CHUNK, Context, Exit, GRACE, Interest, Ready, Size, Status, Transfer};
+pub use size::Size;
 #[cfg(not(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
