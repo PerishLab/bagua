@@ -29,7 +29,7 @@ impl Line {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Range {
-    pub first: u64,
+    pub start: u64,
     pub next: u64,
     pub bytes: usize,
     pub evicted: u64,
@@ -73,25 +73,25 @@ impl History {
 
     pub fn range(&self) -> Range {
         Range {
-            first: self.index.next - self.index.count as u64,
+            start: self.index.next - self.index.count as u64,
             next: self.index.next,
             bytes: self.index.bytes,
             evicted: self.index.evicted,
         }
     }
 
-    pub fn page(&self, first: u64, count: usize) -> Result<Vec<Arc<Line>>, Failure> {
+    pub fn page(&self, start: u64, count: usize) -> Result<Vec<Arc<Line>>, Failure> {
         let range = self.range();
-        if count > PAGE || first < range.first || first > range.next {
+        if count > PAGE || start < range.start || start > range.next {
             return Err(Failure::Position);
         }
-        if first
+        if start
             .checked_add(count as u64)
             .is_none_or(|end| end > range.next)
         {
             return Err(Failure::Position);
         }
-        let mut skip = (first - range.first) as usize;
+        let mut skip = (start - range.start) as usize;
         let mut lines = Vec::with_capacity(count);
         for page in &self.index.pages {
             if skip >= page.len() {

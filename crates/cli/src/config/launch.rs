@@ -1,11 +1,11 @@
 use crate::{
-    args::{Action, Args},
     error::Error,
+    options::{Action, Options},
 };
 use protocol::{Failure, wire::Program};
 use std::path::Path;
 
-pub(super) fn apply(args: &mut Args, program: &Option<Program>) {
+pub(super) fn apply(args: &mut Options, program: &Option<Program>) {
     let launch = match args.action.get_or_insert_with(Action::ordinary) {
         Action::Open { launch } | Action::Connect { launch, .. } | Action::Enter { launch, .. } => {
             launch
@@ -18,7 +18,7 @@ pub(super) fn apply(args: &mut Args, program: &Option<Program>) {
     if let Some(program) = program {
         launch.executable = Some(program.executable.clone());
         launch.cwd = Some(program.cwd.clone());
-        launch.args = program.args.clone();
+        launch.arguments = program.arguments.clone();
         launch.environment = program
             .environment
             .iter()
@@ -33,13 +33,13 @@ pub(super) fn check(program: &Program) -> Result<(), Error> {
             "program.executable/program.cwd: expected absolute paths",
         ));
     }
-    if program.args.len() > 256 || program.environment.len() > 256 {
+    if program.arguments.len() > 256 || program.environment.len() > 256 {
         return Err(Error::config(
             "program: argument/environment count exceeds 256",
         ));
     }
     let paths = [&program.executable, &program.cwd];
-    let values = paths.into_iter().chain(&program.args).chain(
+    let values = paths.into_iter().chain(&program.arguments).chain(
         program
             .environment
             .iter()
@@ -74,7 +74,7 @@ pub(super) fn check(program: &Program) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn resolve(launch: &crate::args::Launch) -> Result<Option<Program>, Error> {
+pub(super) fn resolve(launch: &crate::options::Launch) -> Result<Option<Program>, Error> {
     let Some(executable) = &launch.executable else {
         return Ok(None);
     };
@@ -88,7 +88,7 @@ pub(super) fn resolve(launch: &crate::args::Launch) -> Result<Option<Program>, E
         .collect::<Result<_, Failure>>()?;
     let program = Program {
         executable: executable.clone(),
-        args: launch.args.clone(),
+        arguments: launch.arguments.clone(),
         cwd: launch.cwd.clone().ok_or(Failure::Payload)?,
         environment,
     };

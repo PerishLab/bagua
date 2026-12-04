@@ -23,7 +23,7 @@ pub fn id(value: u64) -> Id {
 pub fn program(script: &str) -> Program {
     Program {
         executable: "/bin/sh".into(),
-        args: vec!["-c".into(), script.into()],
+        arguments: vec!["-c".into(), script.into()],
         cwd: "/".into(),
         environment: BTreeMap::from([
             ("PATH".into(), "/usr/bin:/bin".into()),

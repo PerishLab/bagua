@@ -1,6 +1,6 @@
 use super::{
     handle::{Handle, code},
-    security::{peer, pipename},
+    security::{peer, pipe},
     socket::namespace,
 };
 use protocol::{
@@ -62,7 +62,7 @@ impl Connection {
         if metadata.file_type().is_symlink() {
             return Err(io::Error::other("socket endpoint must not be a symlink"));
         }
-        let name = pipename(path)?;
+        let name = pipe(path)?;
         let handle = open(&name)?;
         let mut pid = 0u32;
         if unsafe { GetNamedPipeServerProcessId(handle.raw(), &mut pid) } == 0 {

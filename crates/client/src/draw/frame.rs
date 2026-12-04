@@ -1,6 +1,6 @@
 use crate::{
     App,
-    template::{Context, Field},
+    template::{Field, Lookup},
 };
 use workspace::{Id, Window};
 
@@ -66,7 +66,7 @@ impl<'a> Frame<'a> {
     }
 }
 
-impl Context for Frame<'_> {
+impl Lookup for Frame<'_> {
     fn field(&self, field: Field) -> String {
         match field {
             Field::Session => self.app.session().map_or("", |s| s.name()).into(),

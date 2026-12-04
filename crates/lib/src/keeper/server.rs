@@ -159,7 +159,7 @@ impl Server {
                     .process
                     .context()
                     .map_err(fault)
-                    .and_then(crate::host::context::translate);
+                    .and_then(crate::host::foreground::translate);
                 self.emit(keeper::Event::Context(result));
             }
             keeper::Request::Terminate => {

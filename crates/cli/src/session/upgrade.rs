@@ -1,5 +1,5 @@
 use super::{Greeting, Output, Session};
-use crate::{args::Args, error::Error};
+use crate::{error::Error, options::Options};
 use bagua::ipc::Connection;
 use protocol::{
     Command, Request,
@@ -36,7 +36,7 @@ impl Greeting {
 impl Session {
     pub(crate) fn drain(
         connection: Connection,
-        args: &Args,
+        args: &Options,
         restart: bool,
     ) -> Result<(Option<[u8; 16]>, bool), Error> {
         connection.bounded(Duration::from_secs(2))?;

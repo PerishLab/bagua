@@ -134,7 +134,7 @@ pub(super) fn peer(pid: u32) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn pipename(path: &Path) -> io::Result<Vec<u16>> {
+pub(super) fn pipe(path: &Path) -> io::Result<Vec<u16>> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("socket has no parent"))?;

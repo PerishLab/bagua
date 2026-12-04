@@ -14,13 +14,13 @@ fn launch() {
     launch.program = "sh".into();
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
     let mut launch = support::shell("exit 0");
-    launch.args = vec!["bad\0argument".into()];
+    launch.arguments = vec!["bad\0argument".into()];
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
     let mut launch = support::shell("exit 0");
     launch.environment = Environment::new([("bad=key".into(), "value".into())]);
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
     let mut launch = support::shell("exit 0");
-    launch.args = vec!["x".repeat(65_537).into()];
+    launch.arguments = vec!["x".repeat(65_537).into()];
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
 }
 

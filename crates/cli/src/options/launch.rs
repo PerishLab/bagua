@@ -5,7 +5,7 @@ pub(crate) struct Launch {
     #[arg(long, requires = "executable")]
     pub cwd: Option<String>,
     #[arg(long = "arg", allow_hyphen_values = true, requires = "executable")]
-    pub args: Vec<String>,
+    pub arguments: Vec<String>,
     #[arg(long = "env", requires = "executable")]
     pub environment: Vec<String>,
 }

@@ -107,7 +107,7 @@ fn demand() {
         ..Mouse::default()
     };
     app.preferences(disabled, Clipboard::default());
-    assert_eq!(tracking(&app), Tracking::Off);
+    assert_eq!(tracking(&app), Tracking::Disabled);
     app.preferences(Mouse::default(), Clipboard::default());
     assert_eq!(tracking(&app), Tracking::Motion);
     world.disconnect(app.actor()).unwrap();
@@ -222,7 +222,7 @@ fn history() {
             pane,
             epoch: 1,
         },
-        first: 0,
+        start: 0,
         next: 24,
         top: 0,
         column: 0,

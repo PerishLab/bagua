@@ -1,4 +1,4 @@
-use super::{App, Row, context::Frame, row::tone};
+use super::{App, Row, frame::Frame, row::tone};
 use crate::{
     Header, Line, Status,
     template::{Span, Tone},

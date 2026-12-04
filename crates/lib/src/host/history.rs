@@ -63,8 +63,8 @@ impl Host {
         };
         let top = read
             .top
-            .unwrap_or_else(|| range.next.saturating_sub(u64::from(back)).max(range.first));
-        if top < range.first || top >= range.next {
+            .unwrap_or_else(|| range.next.saturating_sub(u64::from(back)).max(range.start));
+        if top < range.start || top >= range.next {
             return Err(Failure::Baseline);
         }
         if u32::from(read.column) + u32::from(engine.extent().width())
@@ -109,7 +109,7 @@ impl Host {
         Ok(History {
             ticket: read.ticket,
             scope: self.scope(pane)?,
-            first: range.first,
+            start: range.start,
             next: range.next,
             top,
             column: read.column,

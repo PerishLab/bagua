@@ -138,12 +138,12 @@ fn encoding() {
     };
     let mut program = protocol::wire::Program {
         executable: executable.into(),
-        args: vec!["\u{1}".repeat(30_000)],
+        arguments: vec!["\u{1}".repeat(30_000)],
         cwd: cwd.into(),
         environment: Default::default(),
     };
     assert!(super::launch::check(&program).is_err());
-    program.args = vec!["x".repeat(30_000)];
+    program.arguments = vec!["x".repeat(30_000)];
     assert!(super::launch::check(&program).is_ok());
 }
 #[test]

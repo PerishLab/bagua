@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod checks;
-mod context;
 mod format;
+mod frame;
 mod paint;
 mod resize;
 mod row;

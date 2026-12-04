@@ -25,7 +25,8 @@ pub struct Read {
 pub struct History {
     pub ticket: u64,
     pub scope: Scope,
-    pub first: u64,
+    #[serde(rename = "first")]
+    pub start: u64,
     pub next: u64,
     pub top: u64,
     pub column: u16,

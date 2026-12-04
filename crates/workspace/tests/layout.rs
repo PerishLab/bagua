@@ -1,7 +1,7 @@
-mod common;
+mod support;
 
-use common::Fixture;
 use std::collections::BTreeSet;
+use support::Fixture;
 use workspace::{Axis, Failure, Geometry, Operation, Target};
 
 #[test]

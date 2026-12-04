@@ -1,6 +1,6 @@
 mod mailbox;
 mod mcp;
-use crate::{args::Args, error::Error, session::Session};
+use crate::{error::Error, options::Options, session::Session};
 pub(crate) use mcp::serve;
 use protocol::{
     Command, Failure,
@@ -16,7 +16,7 @@ use std::{
 };
 
 pub(crate) fn run(
-    args: &Args,
+    args: &Options,
     generation: u64,
     get: impl Fn(&str) -> Option<OsString>,
 ) -> Result<(), Error> {

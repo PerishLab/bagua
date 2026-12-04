@@ -6,7 +6,7 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 
-use crate::{args::Args, error::Error};
+use crate::{error::Error, options::Options};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -54,16 +54,16 @@ pub(crate) struct Loaded {
 }
 
 pub(crate) fn launch(
-    launch: &crate::args::Launch,
+    launch: &crate::options::Launch,
 ) -> Result<Option<protocol::wire::Program>, Error> {
     launch::resolve(launch)
 }
 
-pub(crate) fn validate(args: &Args) -> Result<(), Error> {
+pub(crate) fn validate(args: &Options) -> Result<(), Error> {
     if (args.take || args.observe)
         && !matches!(
             args.selected(),
-            crate::args::Action::Enter { .. } | crate::args::Action::Connect { .. }
+            crate::options::Action::Enter { .. } | crate::options::Action::Connect { .. }
         )
     {
         return Err(Error::config(
@@ -71,7 +71,7 @@ pub(crate) fn validate(args: &Args) -> Result<(), Error> {
         ));
     }
     match args.selected() {
-        crate::args::Action::Enter {
+        crate::options::Action::Enter {
             name, launch: data, ..
         } => {
             if name.as_ref().is_some_and(|name| !workspace::valid(name)) {
@@ -79,8 +79,8 @@ pub(crate) fn validate(args: &Args) -> Result<(), Error> {
             }
             launch(data)?;
         }
-        crate::args::Action::Open { launch: data }
-        | crate::args::Action::Connect { launch: data, .. } => {
+        crate::options::Action::Open { launch: data }
+        | crate::options::Action::Connect { launch: data, .. } => {
             launch(data)?;
         }
         _ => {}
@@ -88,10 +88,13 @@ pub(crate) fn validate(args: &Args) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn load(args: &Args, get: &dyn Fn(&str) -> Option<OsString>) -> Result<Loaded, Error> {
+pub(crate) fn load(
+    args: &Options,
+    get: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<Loaded, Error> {
     let mut loaded = discover(args, get)?;
     let pinned = loaded.explicit && loaded.config.host.socket.is_some();
-    if !matches!(args.selected(), crate::args::Action::Capabilities)
+    if !matches!(args.selected(), crate::options::Action::Capabilities)
         && args.socket.is_none()
         && !pinned
     {
@@ -103,7 +106,7 @@ pub(crate) fn load(args: &Args, get: &dyn Fn(&str) -> Option<OsString>) -> Resul
     Ok(loaded)
 }
 
-fn discover(args: &Args, get: &dyn Fn(&str) -> Option<OsString>) -> Result<Loaded, Error> {
+fn discover(args: &Options, get: &dyn Fn(&str) -> Option<OsString>) -> Result<Loaded, Error> {
     if args.bare {
         return Loaded::read(None, false);
     }
@@ -192,7 +195,7 @@ impl Loaded {
         })
     }
 
-    pub fn apply(&self, args: &mut Args) {
+    pub fn apply(&self, args: &mut Options) {
         self.socket(args);
         launch::apply(args, &self.config.program);
     }

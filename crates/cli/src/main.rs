@@ -1,4 +1,3 @@
-mod args;
 mod command;
 mod config;
 mod error;
@@ -8,6 +7,7 @@ mod error;
 ))]
 #[path = "startup/observation/mod.rs"]
 mod observation;
+mod options;
 mod remote;
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
@@ -30,9 +30,9 @@ mod startup;
 ))]
 mod tui;
 
-use args::Args;
 use clap::Parser;
 use error::Error;
+use options::Options;
 use protocol::Request;
 use std::process::ExitCode;
 
@@ -71,7 +71,7 @@ fn main() -> ExitCode {
         eprintln!("{error}");
         return ExitCode::FAILURE;
     }
-    let mut args = Args::parse();
+    let mut args = Options::parse();
     #[cfg(any(
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "windows", target_arch = "x86_64")
@@ -131,7 +131,7 @@ fn main() -> ExitCode {
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
-fn observe(args: &Args, config: &config::Loaded) -> observation::Observer {
+fn observe(args: &Options, config: &config::Loaded) -> observation::Observer {
     let get = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let state = get("XDG_STATE_HOME")
@@ -145,9 +145,9 @@ fn observe(args: &Args, config: &config::Loaded) -> observation::Observer {
                 .map(|home| std::path::PathBuf::from(home).join("AppData").join("Local"))
         });
     let command = match args.selected() {
-        args::Action::Serve { .. } => "host",
-        args::Action::Control => "control",
-        args::Action::Config => "config",
+        options::Action::Serve { .. } => "host",
+        options::Action::Control => "control",
+        options::Action::Config => "config",
         _ if args.socket.is_some() => "client",
         _ => "local",
     };
@@ -166,10 +166,12 @@ fn observe(args: &Args, config: &config::Loaded) -> observation::Observer {
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
-fn initialize(args: &Args, config: &mut config::Loaded) -> Result<(), Error> {
+fn initialize(args: &Options, config: &mut config::Loaded) -> Result<(), Error> {
     if !matches!(
         args.selected(),
-        args::Action::Enter { .. } | args::Action::Serve { .. } | args::Action::Upgrade { .. }
+        options::Action::Enter { .. }
+            | options::Action::Serve { .. }
+            | options::Action::Upgrade { .. }
     ) {
         return Ok(());
     }
@@ -198,7 +200,7 @@ fn initialize(args: &Args, config: &mut config::Loaded) -> Result<(), Error> {
         environment: radicula_process::Environment::new(pairs),
         shell: protocol::wire::Program {
             executable: sh,
-            args: argv,
+            arguments: argv,
             cwd: String::new(),
             environment: envmap,
         },
@@ -206,9 +208,12 @@ fn initialize(args: &Args, config: &mut config::Loaded) -> Result<(), Error> {
     Ok(())
 }
 
-fn defaults(args: &mut Args, config: &config::Loaded) -> Result<(), Error> {
-    let want = matches!(args.selected(), args::Action::Enter { launch, .. } if launch.executable.is_none())
-        || matches!(args.selected(), args::Action::Upgrade { resume: true, .. });
+fn defaults(args: &mut Options, config: &config::Loaded) -> Result<(), Error> {
+    let want = matches!(args.selected(), options::Action::Enter { launch, .. } if launch.executable.is_none())
+        || matches!(
+            args.selected(),
+            options::Action::Upgrade { resume: true, .. }
+        );
     if args.observe || !want {
         return Ok(());
     }
@@ -241,7 +246,7 @@ fn defaults(args: &mut Args, config: &config::Loaded) -> Result<(), Error> {
         args,
         protocol::wire::Program {
             executable,
-            args: argv,
+            arguments: argv,
             cwd,
             environment,
         },
@@ -255,12 +260,12 @@ fn defaults(args: &mut Args, config: &config::Loaded) -> Result<(), Error> {
     ),
     locus::trace(with = observation::view())
 )]
-fn execute(args: &Args, config: config::Loaded) -> Result<(), Error> {
-    if matches!(args.selected(), args::Action::Config) {
+fn execute(args: &Options, config: config::Loaded) -> Result<(), Error> {
+    if matches!(args.selected(), options::Action::Config) {
         println!("{}", config.report(args));
         return Ok(());
     }
-    if args.socket.is_some() || !matches!(args.selected(), args::Action::Capabilities) {
+    if args.socket.is_some() || !matches!(args.selected(), options::Action::Capabilities) {
         return remote::execute(args, config);
     }
     let command = command::parse(args.selected())?;

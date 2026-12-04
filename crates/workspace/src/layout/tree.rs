@@ -5,8 +5,10 @@ pub(crate) enum Tree {
     Pane(Id),
     Split {
         split: Split,
-        first: Box<Self>,
-        second: Box<Self>,
+        #[serde(rename = "first")]
+        leading: Box<Self>,
+        #[serde(rename = "second")]
+        trailing: Box<Self>,
     },
 }
 
@@ -16,22 +18,24 @@ impl Tree {
             Self::Pane(id) if *id == pane => {
                 *self = Self::Split {
                     split,
-                    first: Box::new(Self::Pane(pane)),
-                    second: Box::new(Self::Pane(next)),
+                    leading: Box::new(Self::Pane(pane)),
+                    trailing: Box::new(Self::Pane(next)),
                 };
                 true
             }
             Self::Pane(_) => false,
-            Self::Split { first, second, .. } => {
-                first.insert(pane, next, split) || second.insert(pane, next, split)
-            }
+            Self::Split {
+                leading, trailing, ..
+            } => leading.insert(pane, next, split) || trailing.insert(pane, next, split),
         }
     }
 
     pub fn contains(&self, pane: Id) -> bool {
         match self {
             Self::Pane(id) => *id == pane,
-            Self::Split { first, second, .. } => first.contains(pane) || second.contains(pane),
+            Self::Split {
+                leading, trailing, ..
+            } => leading.contains(pane) || trailing.contains(pane),
         }
     }
 
@@ -40,15 +44,15 @@ impl Tree {
             Self::Pane(id) => (*id != pane).then_some(self.clone()),
             Self::Split {
                 split,
-                first,
-                second,
-            } => match (first.remove(pane), second.remove(pane)) {
-                (Some(first), Some(second)) => Some(Self::Split {
+                leading,
+                trailing,
+            } => match (leading.remove(pane), trailing.remove(pane)) {
+                (Some(leading), Some(trailing)) => Some(Self::Split {
                     split: *split,
-                    first: Box::new(first),
-                    second: Box::new(second),
+                    leading: Box::new(leading),
+                    trailing: Box::new(trailing),
                 }),
-                (first, second) => first.or(second),
+                (leading, trailing) => leading.or(trailing),
             },
         }
     }
@@ -56,7 +60,9 @@ impl Tree {
     pub fn depth(&self) -> usize {
         match self {
             Self::Pane(_) => 1,
-            Self::Split { first, second, .. } => 1 + first.depth().max(second.depth()),
+            Self::Split {
+                leading, trailing, ..
+            } => 1 + leading.depth().max(trailing.depth()),
         }
     }
 
@@ -111,12 +117,12 @@ impl Tree {
             }
             Self::Split {
                 split,
-                first,
-                second,
+                leading,
+                trailing,
             } => {
                 let (left, right) = rect.split(*split)?;
-                first.collect(left, output, canvas)?;
-                second.collect(right, output, canvas)?;
+                leading.collect(left, output, canvas)?;
+                trailing.collect(right, output, canvas)?;
             }
         }
         Ok(())

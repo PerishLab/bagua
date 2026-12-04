@@ -188,10 +188,10 @@ mod tests {
             modes: Modes {
                 keyboard: 0,
                 cursor: false,
-                keypad: false,
+                numeric: false,
                 paste: false,
                 alternate: false,
-                tracking: Tracking::Off,
+                tracking: Tracking::Disabled,
                 encoding: Encoding::Legacy,
             },
             cells,

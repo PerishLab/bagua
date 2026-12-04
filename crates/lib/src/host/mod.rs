@@ -1,7 +1,7 @@
 mod action;
 mod client;
-pub(crate) mod context;
 pub(crate) mod effects;
+pub(crate) mod foreground;
 mod history;
 mod input;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

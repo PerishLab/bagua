@@ -1,7 +1,7 @@
 use super::Host;
 use protocol::{
     Failure, Status,
-    wire::{Context, Fault, Message},
+    wire::{Fault, Foreground, Message},
 };
 use workspace::{Id, Target};
 
@@ -27,7 +27,7 @@ impl Host {
         }
     }
 
-    pub(super) fn context(&mut self, pane: Id) -> Result<Context, Fault> {
+    pub(super) fn context(&mut self, pane: Id) -> Result<Foreground, Fault> {
         let process = self
             .panes
             .get_mut(&pane)
@@ -37,17 +37,23 @@ impl Host {
     }
 }
 
-pub(crate) fn translate(state: pty::Context) -> Result<Context, Fault> {
-    let cwd = state
-        .cwd
+pub(crate) fn translate(state: pty::Foreground) -> Result<Foreground, Fault> {
+    let pty::Foreground {
+        pid,
+        session,
+        started,
+        command,
+        cwd,
+    } = state;
+    let cwd = cwd
         .into_os_string()
         .into_string()
         .map_err(|_| Fault::from(Failure::Payload))?;
-    Ok(Context {
-        pid: state.pid,
-        session: state.session,
-        started: state.started,
-        command: state.command,
+    Ok(Foreground {
+        pid,
+        session,
+        started,
+        command,
         cwd,
     })
 }

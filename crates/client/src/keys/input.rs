@@ -17,7 +17,7 @@ pub(super) fn input(event: KeyEvent) -> Result<Gesture, Failure> {
         KeyCode::Insert => Key::Insert,
         KeyCode::Delete => Key::Delete,
         KeyCode::Enter => Key::Enter,
-        KeyCode::Tab => Key::Tab,
+        KeyCode::Tab => Key::Tabulate,
         KeyCode::Backspace => Key::Backspace,
         KeyCode::Esc => Key::Escape,
         KeyCode::F(number) if (1..=12).contains(&number) => Key::Function(number),

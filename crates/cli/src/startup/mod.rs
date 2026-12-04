@@ -4,9 +4,9 @@ mod frontend;
 pub(crate) mod upgrade;
 
 use crate::{
-    args::{Action, Args},
     config::Loaded,
     error::Error,
+    options::{Action, Options},
     session::Session,
 };
 use bagua::ipc::Connection;
@@ -29,7 +29,7 @@ pub(crate) struct Invocation {
 }
 
 #[locus::trace(with = crate::observation::view())]
-pub(crate) fn connect(path: &Path, args: &Args, config: &Loaded) -> Result<Session, Error> {
+pub(crate) fn connect(path: &Path, args: &Options, config: &Loaded) -> Result<Session, Error> {
     let invocation = config
         .invocation
         .as_ref()
@@ -70,7 +70,11 @@ pub(crate) fn connect(path: &Path, args: &Args, config: &Loaded) -> Result<Sessi
     }
 }
 
-fn adopt(connection: Connection, args: &Args, invocation: &Invocation) -> Result<Session, Error> {
+fn adopt(
+    connection: Connection,
+    args: &Options,
+    invocation: &Invocation,
+) -> Result<Session, Error> {
     connection.bounded(Duration::from_secs(2))?;
     let mut session = Session::adopt(connection, args)?;
     if session.identity != Some(invocation.image) {
@@ -161,7 +165,7 @@ pub(crate) fn location(path: &Path, managed: bool, create: bool) -> Result<PathB
 }
 
 pub(crate) fn local(
-    args: &Args,
+    args: &Options,
     get: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> Option<Result<(), Error>> {
     #[cfg(windows)]

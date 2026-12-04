@@ -54,11 +54,11 @@ fn control() {
             pane: Id::new(3).unwrap(),
             program: Program {
                 executable: peer::comspec(),
-                args: vec!["/C".into(), "echo".into(), "ok".into()],
+                arguments: vec!["/C".into(), "echo".into(), "ok".into()],
                 cwd: dir.path().to_string_lossy().into_owned(),
                 environment: BTreeMap::from([(
                     "SYSTEMROOT".into(),
-                    peer::systemroot().to_string_lossy().into_owned(),
+                    peer::windows().to_string_lossy().into_owned(),
                 )]),
             },
         },

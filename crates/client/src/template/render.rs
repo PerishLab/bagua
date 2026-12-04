@@ -1,7 +1,7 @@
 use super::{Field, Node};
 use unicode_width::UnicodeWidthChar;
 
-pub trait Context: Sized {
+pub trait Lookup: Sized {
     fn field(&self, field: Field) -> String;
     fn windows(&self) -> Vec<Self>;
     fn target(&self) -> Option<workspace::Id> {
@@ -26,11 +26,11 @@ pub struct Span {
     pub target: Option<workspace::Id>,
 }
 
-pub(super) fn render<C: Context>(nodes: &[Node], context: &C) -> Vec<Span> {
+pub(super) fn render<C: Lookup>(nodes: &[Node], context: &C) -> Vec<Span> {
     segment(nodes, context, Tone::Base)
 }
 
-pub(super) fn segment<C: Context>(nodes: &[Node], context: &C, tone: Tone) -> Vec<Span> {
+pub(super) fn segment<C: Lookup>(nodes: &[Node], context: &C, tone: Tone) -> Vec<Span> {
     let mut sink = Sink {
         spans: Vec::new(),
         tone,
@@ -51,7 +51,7 @@ struct Sink {
 }
 
 impl Sink {
-    fn nodes<C: Context>(&mut self, nodes: &[Node], context: &C) {
+    fn nodes<C: Lookup>(&mut self, nodes: &[Node], context: &C) {
         for node in nodes {
             if self.remaining == 0 || self.columns == 0 {
                 break;
@@ -60,7 +60,7 @@ impl Sink {
         }
     }
 
-    fn node<C: Context>(&mut self, node: &Node, context: &C) {
+    fn node<C: Lookup>(&mut self, node: &Node, context: &C) {
         match node {
             Node::Text(text) => self.text(text),
             Node::Field(field, limit) => self.field(&context.field(*field), *limit),

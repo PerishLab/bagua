@@ -14,14 +14,14 @@ pub fn directory() -> tempfile::TempDir {
     directory
 }
 
-pub fn systemroot() -> PathBuf {
+pub fn windows() -> PathBuf {
     std::env::var_os("SYSTEMROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
 }
 
 pub fn comspec() -> String {
-    systemroot()
+    windows()
         .join("System32")
         .join("cmd.exe")
         .to_string_lossy()
@@ -100,7 +100,7 @@ impl Peer {
             Environment::new(values),
             size,
         );
-        launch.args = args.iter().map(|arg| (*arg).into()).collect();
+        launch.arguments = args.iter().map(|arg| (*arg).into()).collect();
         Self {
             process: Process::spawn(launch).unwrap(),
             engine: terminal::Engine::new(

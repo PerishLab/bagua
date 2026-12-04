@@ -1,4 +1,4 @@
-use crate::{args::Args, session::Session};
+use crate::{options::Options, session::Session};
 use clap::Parser;
 use locus::{Atom, Hook, Observation};
 use protocol::{
@@ -86,7 +86,7 @@ fn refusal() {
     .unwrap()
     .unwrap();
     let server = std::thread::spawn(move || peer(listener));
-    let args = Args::parse_from(["bagua", "capabilities"]);
+    let args = Options::parse_from(["bagua", "capabilities"]);
     let mut spans = Vec::new();
     for _ in 0..2 {
         let mut session = Session::connect(&path, &args).unwrap();
@@ -105,7 +105,7 @@ fn refusal() {
                 pane: workspace::Id::new(999).unwrap(),
                 program: Program {
                     executable: "PRIVATE-PROGRAM-CANARY".into(),
-                    args: vec!["PRIVATE-ARG-CANARY".into()],
+                    arguments: vec!["PRIVATE-ARG-CANARY".into()],
                     cwd: "/PRIVATE-CWD-CANARY".into(),
                     environment: BTreeMap::from([("CANARY".into(), "PRIVATE-ENV-CANARY".into())]),
                 },

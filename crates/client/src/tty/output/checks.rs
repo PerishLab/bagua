@@ -151,7 +151,7 @@ fn modes() {
     output.flush(&mut writer).unwrap();
     output.flush(&mut writer).unwrap();
     let mut skipped = paint("A", "X");
-    skipped.tracking = terminal::Tracking::Off;
+    skipped.tracking = terminal::Tracking::Disabled;
     output.present(skipped).unwrap();
     output.present(paint("A", "X")).unwrap();
     for _ in 0..2000 {
@@ -162,11 +162,11 @@ fn modes() {
     assert_eq!(engine.modes().tracking, terminal::Tracking::Drag);
     assert!(writer.bytes.windows(8).any(|bytes| bytes == b"\x1b[?1003h"));
     let mut disabled = paint("A", "X");
-    disabled.tracking = terminal::Tracking::Off;
+    disabled.tracking = terminal::Tracking::Disabled;
     output.present(disabled).unwrap();
     let mut bytes = Vec::new();
     output.flush(&mut bytes).unwrap();
     assert!(!bytes.windows(3).any(|bytes| bytes == b";1H"));
     engine.feed(&bytes).unwrap();
-    assert_eq!(engine.modes().tracking, terminal::Tracking::Off);
+    assert_eq!(engine.modes().tracking, terminal::Tracking::Disabled);
 }

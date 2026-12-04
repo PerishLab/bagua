@@ -1,4 +1,4 @@
-use super::{Context, Fault, Program};
+use super::{Fault, Foreground, Program};
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
@@ -56,6 +56,6 @@ pub enum Event {
     Output(Vec<u8>),
     Eof,
     Exit(Exit),
-    Context(Result<Context, Fault>),
+    Context(Result<Foreground, Fault>),
     Fault(Fault),
 }

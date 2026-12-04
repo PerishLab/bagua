@@ -1,6 +1,6 @@
-mod context;
 mod controls;
 mod feedback;
+mod foreground;
 mod history;
 mod install;
 pub(super) mod preferences;
@@ -44,7 +44,7 @@ pub struct App {
     pub(super) now: std::time::Instant,
     pub(super) next: Option<std::time::Instant>,
     pub(super) leader: Option<String>,
-    pub(super) records: BTreeMap<Id, context::Record>,
+    pub(super) records: BTreeMap<Id, foreground::Record>,
 }
 
 impl App {

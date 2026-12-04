@@ -2,8 +2,8 @@ use super::runner::Runner;
 mod choice;
 mod entry;
 use crate::{
-    args::{Action, Args},
     error::Error,
+    options::{Action, Options},
     session::Session,
 };
 use protocol::{Command, Failure};
@@ -17,7 +17,7 @@ pub(super) struct Display<'a> {
 
 pub(super) fn prepare(
     mut rpc: Session,
-    args: &Args,
+    args: &Options,
     display: &mut Display<'_>,
     config: &crate::config::Loaded,
 ) -> Result<Option<Runner>, Error> {
@@ -33,7 +33,7 @@ pub(super) fn prepare(
         Action::Enter { .. } => {
             let Some(entered) = (entry::Entry {
                 rpc: &mut rpc,
-                args,
+                options: args,
                 display,
                 config,
             })

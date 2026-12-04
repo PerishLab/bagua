@@ -1,5 +1,5 @@
 mod codec;
-mod context;
+mod foreground;
 mod history;
 mod image;
 pub mod keeper;
@@ -9,7 +9,7 @@ mod upgrade;
 
 use crate::{Failure, Reply};
 pub use codec::{Decoder, encode};
-pub use context::Context;
+pub use foreground::Foreground;
 pub use history::{History, Read, Scope};
 pub use image::Image;
 pub use screen::Screen;
@@ -25,7 +25,8 @@ pub const FRAME: usize = 8_388_608;
 #[serde(deny_unknown_fields)]
 pub struct Program {
     pub executable: String,
-    pub args: Vec<String>,
+    #[serde(rename = "args")]
+    pub arguments: Vec<String>,
     pub cwd: String,
     pub environment: BTreeMap<String, String>,
 }
@@ -58,7 +59,7 @@ pub enum Message {
     Context {
         request: u64,
         pane: Id,
-        state: Context,
+        state: Foreground,
     },
     History {
         request: u64,

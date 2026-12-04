@@ -3,7 +3,7 @@ mod gating;
 mod recovery;
 use super::*;
 use bagua::ipc::Connection;
-use protocol::wire::{Context, Decoder, REQUEST};
+use protocol::wire::{Decoder, Foreground, REQUEST};
 use std::{
     io::Read,
     os::unix::{
@@ -61,7 +61,7 @@ fn setup() -> (Runner, Wire, workspace::World) {
     app.catalog(world.snapshot()).unwrap();
     let program = Program {
         executable: "/bin/sh".into(),
-        args: Vec::new(),
+        arguments: Vec::new(),
         cwd: "/".into(),
         environment: BTreeMap::new(),
     };
@@ -130,7 +130,7 @@ fn order() {
         .receive(Message::Context {
             request: 1,
             pane: Id::new(3).unwrap(),
-            state: Context {
+            state: Foreground {
                 pid: 20,
                 session: 20,
                 started: 1,

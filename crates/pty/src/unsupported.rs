@@ -1,10 +1,10 @@
-use crate::{Exit, Failure, Interest, Launch, Ready, Size, Status, Transfer};
+use crate::{Exit, Failure, Interest, Launch, Readiness, Size, Status, Transfer};
 use std::time::Duration;
 
 pub enum Process {}
 
 impl Process {
-    pub fn context(&self) -> Result<crate::Context, Failure> {
+    pub fn context(&self) -> Result<crate::Foreground, Failure> {
         match *self {}
     }
 
@@ -32,7 +32,7 @@ impl Process {
     pub fn write(&mut self, _: &[u8]) -> Result<Transfer, Failure> {
         match *self {}
     }
-    pub fn poll(&self, _: Interest, _: Duration) -> Result<Ready, Failure> {
+    pub fn poll(&self, _: Interest, _: Duration) -> Result<Readiness, Failure> {
         match *self {}
     }
     pub fn retire(&mut self) -> Result<(), Failure> {

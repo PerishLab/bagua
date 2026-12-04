@@ -15,8 +15,8 @@ pub enum Interest {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Ready {
+pub struct Readiness {
     pub read: bool,
     pub write: bool,
-    pub hangup: bool,
+    pub closed: bool,
 }

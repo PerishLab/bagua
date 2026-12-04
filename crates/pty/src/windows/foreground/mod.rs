@@ -2,10 +2,10 @@ mod proc;
 mod tree;
 
 use super::Process;
-use crate::Context;
+use crate::Foreground;
 use std::io;
 
-pub(super) fn read(process: &Process) -> io::Result<Context> {
+pub(super) fn read(process: &Process) -> io::Result<Foreground> {
     if process.exit.is_some() || process.deadline.is_some() {
         return Err(io::Error::other("pane process is exited or retiring"));
     }
@@ -32,7 +32,7 @@ pub(super) fn read(process: &Process) -> io::Result<Context> {
             "foreground process changed during observation",
         ));
     }
-    Ok(Context {
+    Ok(Foreground {
         pid: before.pid,
         session: process.id,
         started: before.started,

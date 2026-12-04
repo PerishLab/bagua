@@ -20,7 +20,7 @@ fn snapshot() {
         .receive(Message::Context {
             request: 1,
             pane: Id::new(3).unwrap(),
-            state: Context {
+            state: Foreground {
                 pid: 20,
                 session: 20,
                 started: 1,

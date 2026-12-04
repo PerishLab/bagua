@@ -1,6 +1,6 @@
-mod common;
+mod support;
 
-use common::Fixture;
+use support::Fixture;
 use workspace::{Axis, Failure, Geometry, Id, Operation, Sizing};
 
 #[test]

@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-#[path = "support/context.rs"]
-mod context;
+#[path = "support/foreground.rs"]
+mod foreground;
 #[path = "support/runner.rs"]
 mod runner;
 mod support;
@@ -53,7 +53,7 @@ fn explicit() {
         Environment::new([]),
         Size::new(80, 24).unwrap(),
     );
-    launch.args = vec!["%s".into(), "a b;$(false)".into()];
+    launch.arguments = vec!["%s".into(), "a b;$(false)".into()];
     let mut runner = Runner::new(launch);
     assert!(runner.exit().success());
     assert_eq!(runner.output, b"a b;$(false)");

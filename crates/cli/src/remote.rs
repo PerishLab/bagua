@@ -1,10 +1,10 @@
 use crate::{
-    args::{Action, Args},
     error::Error,
+    options::{Action, Options},
 };
 use protocol::Failure;
 
-pub(crate) fn execute(args: &Args, config: crate::config::Loaded) -> Result<(), Error> {
+pub(crate) fn execute(args: &Options, config: crate::config::Loaded) -> Result<(), Error> {
     let command = if matches!(
         args.selected(),
         Action::Open { .. }

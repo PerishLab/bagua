@@ -59,7 +59,7 @@ fn setup(connection: &mut Connection, ids: (Id, Id), root: &std::path::Path) {
             pane,
             program: Program {
                 executable: peer::comspec(),
-                args: vec![
+                arguments: vec![
                     "/Q".into(),
                     "/K".into(),
                     "cd /D child & echo BAGUA_TEXT_OK".into(),
@@ -67,7 +67,7 @@ fn setup(connection: &mut Connection, ids: (Id, Id), root: &std::path::Path) {
                 cwd: root.to_string_lossy().into_owned(),
                 environment: BTreeMap::from([(
                     "SYSTEMROOT".into(),
-                    peer::systemroot().to_string_lossy().into_owned(),
+                    peer::windows().to_string_lossy().into_owned(),
                 )]),
             },
         },
@@ -113,7 +113,7 @@ fn wait(path: &std::path::Path) -> String {
     }
 }
 
-fn describe(connection: &mut Connection, pane: Id) -> protocol::wire::Context {
+fn describe(connection: &mut Connection, pane: Id) -> protocol::wire::Foreground {
     connection
         .send(&Request::identified(10, Command::Describe(pane)).unwrap())
         .unwrap();

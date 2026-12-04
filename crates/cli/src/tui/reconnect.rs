@@ -91,7 +91,7 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
     if connection.bounded(Duration::from_secs(2)).is_err() {
         return Ok(None);
     }
-    let args = crate::args::Args {
+    let args = crate::options::Options {
         config: None,
         bare: true,
         json: false,

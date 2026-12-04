@@ -1,7 +1,7 @@
 mod inspect;
 mod upgrade;
 
-use crate::{args::Args, error::Error};
+use crate::{error::Error, options::Options};
 use bagua::ipc::Connection;
 use protocol::{Command, Failure, Outcome, Request, Status, wire::Message};
 use std::{
@@ -48,7 +48,7 @@ impl Session {
         Ok(self.connection.channel()?)
     }
 
-    pub fn connect(path: &Path, args: &Args) -> Result<Self, Error> {
+    pub fn connect(path: &Path, args: &Options) -> Result<Self, Error> {
         if args.request == 0 {
             return Err(Failure::Identity.into());
         }
@@ -56,14 +56,14 @@ impl Session {
         Self::adopt(connection, args)
     }
 
-    pub fn adopt(connection: Connection, args: &Args) -> Result<Self, Error> {
+    pub fn adopt(connection: Connection, args: &Options) -> Result<Self, Error> {
         Self::receive(connection, args, false).map(|(session, _)| session)
     }
 
     #[locus::trace(with = crate::observation::view(), frame = context)]
     fn receive(
         mut connection: Connection,
-        args: &Args,
+        args: &Options,
         migrating: bool,
     ) -> Result<(Self, u16), Error> {
         if args.request == 0 {

@@ -45,7 +45,7 @@ pub fn program(script: &str) -> Program {
     environment.insert("TERM".into(), "xterm-256color".into());
     Program {
         executable: powershell(),
-        args: vec![
+        arguments: vec![
             "-NoLogo".into(),
             "-NoProfile".into(),
             "-NonInteractive".into(),

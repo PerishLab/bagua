@@ -1,4 +1,4 @@
-use super::{Context, Field};
+use super::{Field, Lookup};
 use protocol::Failure;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +26,7 @@ impl Condition {
         })
     }
 
-    pub fn test<C: Context>(&self, context: &C) -> bool {
+    pub fn test<C: Lookup>(&self, context: &C) -> bool {
         let value = context.field(self.field);
         match self.minimum {
             None => !value.is_empty(),

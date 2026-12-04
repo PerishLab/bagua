@@ -71,7 +71,7 @@ impl App {
             let top = view
                 .top
                 .saturating_add_signed(i64::from(rows))
-                .max(view.first);
+                .max(view.start);
             if top >= view.next {
                 self.live();
                 return Ok(Vec::new());
@@ -128,9 +128,9 @@ impl App {
             return Ok(());
         }
         validate::screen(&view.screen)?;
-        if view.first > view.top
+        if view.start > view.top
             || view.top >= view.next
-            || view.next - view.first > terminal::HISTORY as u64
+            || view.next - view.start > terminal::HISTORY as u64
         {
             return Err(Failure::Baseline);
         }

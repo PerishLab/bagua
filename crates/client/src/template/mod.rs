@@ -9,7 +9,7 @@ mod tests;
 
 pub use field::Field;
 use protocol::Failure;
-pub use render::{Context, Span, Tone};
+pub use render::{Lookup, Span, Tone};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Template {
@@ -34,7 +34,7 @@ impl Template {
         })
     }
 
-    pub fn render<C: Context>(&self, context: &C) -> Vec<Span> {
+    pub fn render<C: Lookup>(&self, context: &C) -> Vec<Span> {
         render::render(&self.nodes, context)
     }
 
