@@ -83,7 +83,7 @@ impl Host {
         environment.insert("BAGUA_PANE".into(), id.value().to_string());
         let prepared = Program {
             executable: program.executable,
-            args: program.args,
+            arguments: program.arguments,
             cwd: cwd.clone(),
             environment,
         };
@@ -126,7 +126,7 @@ impl Host {
             radicula_process::Environment::new(environment),
             size,
         );
-        launch.args = program.args.iter().map(Into::into).collect();
+        launch.arguments = program.arguments.iter().map(Into::into).collect();
         pty::Process::spawn(launch)
             .map(crate::keeper::Runner::Direct)
             .map_err(super::effects::fault)

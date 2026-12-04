@@ -3,7 +3,7 @@ use crate::{
     error::Error,
     tui::queue::{Queued, weight},
 };
-use protocol::{Command, Failure, wire::Context};
+use protocol::{Command, Failure, wire::Foreground};
 use workspace::{Id, Operation, Target};
 
 impl Runner {
@@ -67,7 +67,7 @@ impl Runner {
         &mut self,
         request: u64,
         pane: Id,
-        state: &Context,
+        state: &Foreground,
     ) -> Result<(), Error> {
         let Some(Job::Resolve {
             pane: expected,

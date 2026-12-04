@@ -1,5 +1,5 @@
 use super::{Process, spawn::winsize};
-use crate::{CHUNK, Failure, Interest, Ready, Size, Stage, Transfer};
+use crate::{CHUNK, Failure, Interest, Readiness, Size, Stage, Transfer};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
@@ -38,7 +38,7 @@ impl Process {
         )
     }
 
-    pub fn poll(&self, interest: Interest, timeout: Duration) -> Result<Ready, Failure> {
+    pub fn poll(&self, interest: Interest, timeout: Duration) -> Result<Readiness, Failure> {
         if timeout > Duration::from_secs(1) {
             return Err(Failure::Input("poll timeout exceeds one second"));
         }
@@ -52,7 +52,7 @@ impl Process {
             Timespec::try_from(timeout).map_err(|_| Failure::Input("poll timeout is invalid"))?;
         match poll(&mut entries, Some(&timeout)) {
             Ok(_) => readiness(entries[0].revents()),
-            Err(Errno::INTR) => Ok(Ready::default()),
+            Err(Errno::INTR) => Ok(Readiness::default()),
             Err(error) => Err(Failure::io(Stage::Poll, error)),
         }
     }
@@ -67,13 +67,13 @@ fn transfer(result: Result<usize, Errno>, stage: Stage) -> Result<Transfer, Fail
     }
 }
 
-fn readiness(events: PollFlags) -> Result<Ready, Failure> {
+fn readiness(events: PollFlags) -> Result<Readiness, Failure> {
     if events.contains(PollFlags::NVAL) {
         return Err(Failure::Closed);
     }
-    Ok(Ready {
+    Ok(Readiness {
         read: events.contains(PollFlags::IN),
         write: events.contains(PollFlags::OUT),
-        hangup: events.intersects(PollFlags::HUP | PollFlags::ERR),
+        closed: events.intersects(PollFlags::HUP | PollFlags::ERR),
     })
 }

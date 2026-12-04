@@ -1,13 +1,13 @@
 mod close;
-mod context;
 mod env;
+mod foreground;
 mod handle;
 mod pipe;
 mod reader;
 mod spawn;
 mod writer;
 
-use crate::{Exit, Failure, Interest, Launch, Ready, Size, Stage, Status, Transfer};
+use crate::{Exit, Failure, Interest, Launch, Readiness, Size, Stage, Status, Transfer};
 use handle::{Console, Handle};
 use reader::Reader;
 use std::{
@@ -37,8 +37,8 @@ pub struct Process {
 }
 
 impl Process {
-    pub fn context(&self) -> Result<crate::Context, Failure> {
-        context::read(self).map_err(|error| Failure::io(Stage::Inspect, error))
+    pub fn context(&self) -> Result<crate::Foreground, Failure> {
+        foreground::read(self).map_err(|error| Failure::io(Stage::Inspect, error))
     }
 
     pub fn spawn(launch: Launch) -> Result<Self, Failure> {
@@ -131,14 +131,14 @@ impl Process {
         writer.write(buffer)
     }
 
-    pub fn poll(&self, interest: Interest, timeout: Duration) -> Result<Ready, Failure> {
+    pub fn poll(&self, interest: Interest, timeout: Duration) -> Result<Readiness, Failure> {
         if timeout > Duration::from_secs(1) {
             return Err(Failure::Input("poll timeout exceeds one second"));
         }
         let reader = self.reader.as_ref().ok_or(Failure::Closed)?;
         let writer = self.writer.as_ref().ok_or(Failure::Closed)?;
         let immediate = state(reader, writer, interest);
-        if immediate.read || immediate.write || immediate.hangup {
+        if immediate.read || immediate.write || immediate.closed {
             return Ok(immediate);
         }
         let mut handles: [HANDLE; 2] = [std::ptr::null_mut(); 2];
@@ -164,7 +164,7 @@ impl Process {
             return Err(Failure::io(Stage::Poll, io::Error::last_os_error()));
         }
         if waited == WAIT_TIMEOUT {
-            return Ok(Ready::default());
+            return Ok(Readiness::default());
         }
         Ok(state(reader, writer, interest))
     }
@@ -193,12 +193,12 @@ impl Process {
     }
 }
 
-fn state(reader: &Reader, writer: &Writer, interest: Interest) -> Ready {
-    let wantread = matches!(interest, Interest::Read | Interest::Both);
-    let wantwrite = matches!(interest, Interest::Write | Interest::Both);
-    Ready {
-        read: wantread && reader.ready(),
-        write: wantwrite && writer.ready(),
-        hangup: reader.eof(),
+fn state(reader: &Reader, writer: &Writer, interest: Interest) -> Readiness {
+    let reading = matches!(interest, Interest::Read | Interest::Both);
+    let writing = matches!(interest, Interest::Write | Interest::Both);
+    Readiness {
+        read: reading && reader.ready(),
+        write: writing && writer.ready(),
+        closed: reader.eof(),
     }
 }

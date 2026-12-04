@@ -17,7 +17,7 @@ fn scope() {
     let mut host = host();
     let pane = Id::new(3).unwrap();
     let page = host.page(pane, &Read::default()).unwrap();
-    assert_eq!((page.first, page.next, page.top), (0, 3, 0));
+    assert_eq!((page.start, page.next, page.top), (0, 3, 0));
     let read = Read {
         scope: Some(page.scope),
         top: Some(0),

@@ -118,7 +118,7 @@ impl Peer {
             ]),
             size,
         );
-        launch.args = vec![
+        launch.arguments = vec![
             "-c".into(),
             script.into(),
             "bagua-fixture".into(),
@@ -126,10 +126,12 @@ impl Peer {
         ];
         if socket {
             launch
-                .args
+                .arguments
                 .extend(["--socket".into(), fixture.path().into()]);
         }
-        launch.args.extend(args.iter().map(|arg| (*arg).into()));
+        launch
+            .arguments
+            .extend(args.iter().map(|arg| (*arg).into()));
         Self {
             process: Process::spawn(launch).unwrap(),
             engine: terminal::Engine::new(

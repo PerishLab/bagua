@@ -4,7 +4,7 @@ use terminal::Tracking;
 impl App {
     pub(crate) fn tracking(&self) -> Tracking {
         if !self.mouse.enabled {
-            return Tracking::Off;
+            return Tracking::Disabled;
         }
         let forwarding = matches!(
             (self.controller(), self.recovering, self.done),

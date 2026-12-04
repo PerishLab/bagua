@@ -6,7 +6,7 @@ use workspace::{Id, State};
 
 pub(super) struct Entry<'a, 'b> {
     pub rpc: &'a mut Session,
-    pub args: &'a crate::args::Args,
+    pub options: &'a crate::options::Options,
     pub display: &'a mut Display<'b>,
     pub config: &'a crate::config::Loaded,
 }
@@ -23,7 +23,7 @@ impl Entry<'_, '_> {
             existing,
             fixed,
             launch,
-        } = self.args.selected()
+        } = self.options.selected()
         else {
             return Err(Failure::Payload.into());
         };
@@ -32,15 +32,15 @@ impl Entry<'_, '_> {
             .unwrap_or(&self.config.workspace().name)
             .clone();
         let program = crate::config::launch(launch)?;
-        if !self.args.observe && program.is_none() {
+        if !self.options.observe && program.is_none() {
             return Err(Failure::Payload.into());
         }
         let result = self.rpc.call(
             Command::Workspace(Operation::Enter(workspace::Entry {
                 name: name.clone(),
                 viewport,
-                create: !existing && !self.args.observe,
-                observe: self.args.observe,
+                create: !existing && !self.options.observe,
+                observe: self.options.observe,
                 fixed: *fixed,
             })),
             false,
@@ -63,7 +63,7 @@ impl Entry<'_, '_> {
             Err(error) => return Err(error),
         }
         let session = self.rpc.entered.take().ok_or(Failure::Payload)?;
-        if !self.args.observe {
+        if !self.options.observe {
             start(self.rpc, session, program.as_ref().unwrap())?;
         }
         Ok(Some((session, program)))
@@ -85,7 +85,7 @@ impl Entry<'_, '_> {
             .ok_or(Failure::Target)?;
         let session = current.id();
         let expected = current.controller();
-        let take = if let Some(owner) = expected.filter(|_| !self.args.take) {
+        let take = if let Some(owner) = expected.filter(|_| !self.options.take) {
             let size = current.viewport(owner).ok_or(Failure::Payload)?;
             let mut app = client::App::new(
                 self.rpc.actor,

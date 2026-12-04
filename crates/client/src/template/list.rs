@@ -1,7 +1,7 @@
-use super::{Context, Field, Node, Span, Tone, render};
+use super::{Field, Lookup, Node, Span, Tone, render};
 use unicode_width::UnicodeWidthStr;
 
-pub(super) fn windows<C: Context>(
+pub(super) fn windows<C: Lookup>(
     nodes: &[Node],
     context: &C,
     columns: usize,

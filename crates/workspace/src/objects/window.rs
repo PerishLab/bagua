@@ -25,7 +25,7 @@ impl Window {
 
     pub(crate) fn restored(
         id: Id,
-        tab: &crate::Tab,
+        tab: &crate::Panel,
         focus: Id,
         built: (Tree, BTreeMap<Id, Pane>),
     ) -> Self {

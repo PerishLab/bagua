@@ -2,8 +2,10 @@ use crate::{Axis, Canvas, Id, Ratio, Rect, Split};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Divider {
-    pub first: Id,
-    pub second: Id,
+    #[serde(rename = "first")]
+    pub leading: Id,
+    #[serde(rename = "second")]
+    pub trailing: Id,
     pub split: Split,
     pub rect: Rect,
 }
@@ -63,19 +65,19 @@ impl super::Tree {
     fn divisions(&self, rect: Rect, output: &mut Vec<Divider>) -> Result<(), crate::Failure> {
         if let Self::Split {
             split,
-            first,
-            second,
+            leading,
+            trailing,
         } = self
         {
             output.push(Divider {
-                first: first.anchor(),
-                second: second.anchor(),
+                leading: leading.anchor(),
+                trailing: trailing.anchor(),
                 split: *split,
                 rect,
             });
             let (left, right) = rect.split(*split)?;
-            first.divisions(left, output)?;
-            second.divisions(right, output)?;
+            leading.divisions(left, output)?;
+            trailing.divisions(right, output)?;
         }
         Ok(())
     }
@@ -83,23 +85,25 @@ impl super::Tree {
     fn anchor(&self) -> Id {
         match self {
             Self::Pane(id) => *id,
-            Self::Split { first, second, .. } => first.anchor().min(second.anchor()),
+            Self::Split {
+                leading, trailing, ..
+            } => leading.anchor().min(trailing.anchor()),
         }
     }
 
     pub fn adjust(&mut self, divider: Divider, ratio: Ratio) -> bool {
         let Self::Split {
             split,
-            first,
-            second,
+            leading,
+            trailing,
         } = self
         else {
             return false;
         };
-        if first.anchor() == divider.first && second.anchor() == divider.second {
+        if leading.anchor() == divider.leading && trailing.anchor() == divider.trailing {
             split.ratio = ratio;
             return true;
         }
-        first.adjust(divider, ratio) || second.adjust(divider, ratio)
+        leading.adjust(divider, ratio) || trailing.adjust(divider, ratio)
     }
 }

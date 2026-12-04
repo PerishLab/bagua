@@ -1,5 +1,4 @@
 use crate::{
-    args::Args,
     config::Loaded,
     error::Error,
     session::Session,
@@ -21,7 +20,7 @@ pub(crate) struct Options {
 
 pub(crate) fn run(
     path: &Path,
-    args: &Args,
+    args: &crate::options::Options,
     config: &Loaded,
     options: Options,
 ) -> Result<(), Error> {
@@ -38,7 +37,7 @@ pub(crate) fn run(
 
 struct Upgrader<'a> {
     path: PathBuf,
-    args: &'a Args,
+    args: &'a crate::options::Options,
     config: &'a Loaded,
     invocation: &'a Invocation,
 }

@@ -1,7 +1,7 @@
 use super::{Loaded, display};
 use crate::{
-    args::{Action, Args},
     error::Error,
+    options::{Action, Options},
 };
 use std::{collections::BTreeMap, ffi::OsString, path::PathBuf};
 
@@ -149,7 +149,7 @@ pub(super) fn strip(path: PathBuf) -> PathBuf {
 }
 
 impl Loaded {
-    pub(super) fn socket(&self, args: &mut Args) {
+    pub(super) fn socket(&self, args: &mut Options) {
         if args.socket.is_some() || matches!(args.selected(), Action::Capabilities) {
             return;
         }
@@ -168,7 +168,11 @@ impl Loaded {
         self.runtime.as_deref()
     }
 
-    pub fn defaults(&self, args: &mut Args, program: protocol::wire::Program) -> Result<(), Error> {
+    pub fn defaults(
+        &self,
+        args: &mut Options,
+        program: protocol::wire::Program,
+    ) -> Result<(), Error> {
         super::launch::check(&program).map_err(|error| {
             Error::config(format!(
                 "{}: interactive default: {}",

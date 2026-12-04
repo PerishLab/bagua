@@ -71,7 +71,7 @@ mod tests {
                 name.to_string(),
                 Provider {
                     executable: "/bin/true".into(),
-                    args: vec![],
+                    arguments: vec![],
                 },
             );
         }

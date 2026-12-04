@@ -1,4 +1,4 @@
-use crate::args::{Action, Axis, Dimensions, Kind};
+use crate::options::{Action, Axis, Dimensions, Kind};
 use protocol::{Command, Failure, Input};
 use workspace::{Geometry, Operation, Ratio, Sizing, Split, Target};
 
@@ -28,7 +28,7 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
             pane,
             executable,
             cwd,
-            args,
+            arguments,
             environment,
         } => {
             return Ok(Command::Start {
@@ -36,7 +36,7 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
                 program: protocol::wire::Program {
                     executable: executable.clone(),
                     cwd: cwd.clone(),
-                    args: args.clone(),
+                    arguments: arguments.clone(),
                     environment: environment
                         .iter()
                         .map(|value| {
@@ -158,12 +158,12 @@ fn target(kind: Kind, value: u64) -> Result<Target, Failure> {
     })
 }
 
-impl crate::args::Key {
+impl crate::options::Key {
     fn convert(self) -> terminal::Key {
-        use crate::args::Key;
+        use crate::options::Key;
         match self {
             Key::Enter => terminal::Key::Enter,
-            Key::Tab => terminal::Key::Tab,
+            Key::Tab => terminal::Key::Tabulate,
             Key::Escape => terminal::Key::Escape,
             Key::Backspace => terminal::Key::Backspace,
             Key::Up => terminal::Key::Up,

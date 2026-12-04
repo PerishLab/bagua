@@ -1,7 +1,7 @@
 use client::{App, Decor, Header, Line, Status};
 use protocol::{
     Command, Input,
-    wire::{Context, Message, Screen},
+    wire::{Foreground, Message, Screen},
 };
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use terminal::{Engine, Extent, Point};
@@ -60,7 +60,7 @@ fn setup() -> (App, World) {
     app.tick(now, UNIX_EPOCH + Duration::from_secs(16 * 3600));
     app.context(
         created.pane,
-        Some(Context {
+        Some(Foreground {
             pid: 10,
             session: 10,
             started: 1,

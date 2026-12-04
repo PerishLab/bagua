@@ -7,7 +7,7 @@ use std::{
 
 pub struct Launch {
     pub program: PathBuf,
-    pub args: Vec<OsString>,
+    pub arguments: Vec<OsString>,
     pub cwd: PathBuf,
     pub environment: Environment,
     pub size: Size,
@@ -17,7 +17,7 @@ impl Launch {
     pub fn new(program: PathBuf, cwd: PathBuf, environment: Environment, size: Size) -> Self {
         Self {
             program,
-            args: Vec::new(),
+            arguments: Vec::new(),
             cwd,
             environment,
             size,
@@ -30,13 +30,13 @@ impl Launch {
                 "program and cwd must be explicit absolute paths",
             ));
         }
-        if self.args.len() > 256 || self.environment.values().len() > 260 {
+        if self.arguments.len() > 256 || self.environment.values().len() > 260 {
             return Err(Failure::Input(
                 "launch argument or environment count exceeds limit",
             ));
         }
         let paths = [self.program.as_os_str(), self.cwd.as_os_str()];
-        let arguments = self.args.iter().map(OsString::as_os_str);
+        let arguments = self.arguments.iter().map(OsString::as_os_str);
         let environment = self
             .environment
             .values()

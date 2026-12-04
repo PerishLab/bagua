@@ -23,7 +23,7 @@ fn exercise(width: u16) {
     }
     let range = engine.history().range();
     assert_eq!(engine.history().count(), 50_000);
-    assert_eq!((range.first, range.next, range.evicted), (0, 50_000, 0));
+    assert_eq!((range.start, range.next, range.evicted), (0, 50_000, 0));
     for first in (0..50_000).step_by(PAGE) {
         for line in engine
             .history()
@@ -56,7 +56,7 @@ fn exercise(width: u16) {
         clones.elapsed().as_millis()
     );
     engine.feed(b"last\r\n").unwrap();
-    assert_eq!(engine.history().range().first, 1);
+    assert_eq!(engine.history().range().start, 1);
     assert_eq!(engine.history().range().evicted, 1);
     assert!(matches!(
         engine.history().page(0, 1),
@@ -106,7 +106,7 @@ fn repaint() {
     }
     assert_eq!(engine.history().range().next, before.next);
     assert_eq!(
-        engine.history().page(before.first, 1).unwrap()[0].text(),
+        engine.history().page(before.start, 1).unwrap()[0].text(),
         "saved"
     );
 
@@ -131,7 +131,7 @@ fn clearing() {
     assert_eq!(engine.history().count(), 1);
     engine.feed(b"Jnew\r\n").unwrap();
     let range = engine.history().range();
-    assert_eq!((range.first, range.next, range.evicted), (1, 2, 1));
+    assert_eq!((range.start, range.next, range.evicted), (1, 2, 1));
     engine.feed(b"\x1bc").unwrap();
     assert_eq!(engine.history().count(), 0);
     assert_eq!(engine.history().range().next, 2);
@@ -150,7 +150,7 @@ fn budget() {
     assert!(
         engine
             .history()
-            .page(engine.history().range().first, PAGE + 1)
+            .page(engine.history().range().start, PAGE + 1)
             .is_err()
     );
     engine.trim(0);

@@ -1,6 +1,6 @@
-mod common;
+mod support;
 
-use common::Fixture;
+use support::Fixture;
 use workspace::{Failure, Geometry, Id, Operation, State, Target};
 
 #[test]

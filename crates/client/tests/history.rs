@@ -53,7 +53,7 @@ fn refusal() {
                 pane,
                 epoch: engine.epoch(),
             },
-            first: range.first,
+            start: range.start,
             next: range.next,
             top: range.next - 1,
             column: 0,
@@ -98,7 +98,7 @@ fn frames() {
             pane,
             state: Screen::from(&engine.snapshot()),
         };
-        let livebytes = encode(&live, FRAME).unwrap().len();
+        let baseline = encode(&live, FRAME).unwrap().len();
         app.accept(live).unwrap();
         let commands = app.handle(Gesture::History(-1)).unwrap();
         let Command::History { read, .. } = &commands[0] else {
@@ -113,7 +113,7 @@ fn frames() {
                 pane,
                 epoch: engine.epoch(),
             },
-            first: range.first,
+            start: range.start,
             next: range.next,
             top: range.next - 24,
             column: 0,
@@ -122,8 +122,8 @@ fn frames() {
             screen: Screen::from(&engine.snapshot().view(24).unwrap()),
         };
         let message = Message::History { request: 9, state };
-        let pagebytes = encode(&message, FRAME).unwrap().len();
-        assert!(pagebytes < livebytes + 1024);
+        let paged = encode(&message, FRAME).unwrap().len();
+        assert!(paged < baseline + 1024);
         app.accept(message).unwrap();
         let frame = String::from_utf8(app.draw().unwrap()).unwrap();
         assert!(frame.contains("History"));
@@ -135,7 +135,7 @@ fn frames() {
             drawn = std::hint::black_box(app.draw().unwrap()).len();
         }
         eprintln!(
-            "width={width} rows={} live_bytes={livebytes} page_bytes={pagebytes} draw_bytes={drawn} draw100_ms={}",
+            "width={width} rows={} live_bytes={baseline} page_bytes={paged} draw_bytes={drawn} draw100_ms={}",
             engine.history().count(),
             begin.elapsed().as_millis()
         );

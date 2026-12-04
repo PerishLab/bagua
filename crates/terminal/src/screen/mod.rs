@@ -64,7 +64,8 @@ impl From<&vt100::Cell> for Cell {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tracking {
-    Off,
+    #[serde(rename = "Off")]
+    Disabled,
     Press,
     Button,
     Drag,
@@ -82,7 +83,8 @@ pub enum Encoding {
 pub struct Modes {
     pub keyboard: u8,
     pub cursor: bool,
-    pub keypad: bool,
+    #[serde(rename = "keypad")]
+    pub numeric: bool,
     pub paste: bool,
     pub alternate: bool,
     pub tracking: Tracking,
@@ -92,7 +94,7 @@ pub struct Modes {
 impl From<&vt100::Screen> for Modes {
     fn from(screen: &vt100::Screen) -> Self {
         let tracking = match screen.mouse_protocol_mode() {
-            vt100::MouseProtocolMode::None => Tracking::Off,
+            vt100::MouseProtocolMode::None => Tracking::Disabled,
             vt100::MouseProtocolMode::Press => Tracking::Press,
             vt100::MouseProtocolMode::PressRelease => Tracking::Button,
             vt100::MouseProtocolMode::ButtonMotion => Tracking::Drag,
@@ -106,7 +108,7 @@ impl From<&vt100::Screen> for Modes {
         Self {
             keyboard: 0,
             cursor: screen.application_cursor(),
-            keypad: screen.application_keypad(),
+            numeric: screen.application_keypad(),
             paste: screen.bracketed_paste(),
             alternate: screen.alternate_screen(),
             tracking,

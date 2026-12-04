@@ -1,12 +1,12 @@
 use super::Loaded;
-use crate::args::Args;
+use crate::options::Options;
 
 impl Loaded {
     pub fn host(&self) -> &bagua::config::Host {
         &self.config.host
     }
 
-    pub fn report(&self, args: &Args) -> serde_json::Value {
+    pub fn report(&self, args: &Options) -> serde_json::Value {
         let mut host = serde_json::json!({"socket": args.socket.as_ref().or(self.runtime.as_ref()), "default": self.runtime.is_some()});
         if !self.host().providers.is_empty() {
             host["providers"] = serde_json::json!(self.host().providers.keys().collect::<Vec<_>>());
@@ -22,7 +22,7 @@ impl Loaded {
             "workspace": {"name": self.config.workspace.name, "cwd": self.config.workspace.cwd},
             "program": self.config.program.as_ref().map(|program| serde_json::json!({
                 "executable": program.executable, "cwd": program.cwd,
-                "args": program.args.len(), "environment": program.environment.keys().collect::<Vec<_>>()
+                "args": program.arguments.len(), "environment": program.environment.keys().collect::<Vec<_>>()
             })),
             "interactive_defaults": if self.config.program.is_none() { Some(defaults()) } else { None },
             "bindings": {"prefix": self.config.bindings.prefix, "direct": self.config.bindings.direct},

@@ -8,7 +8,7 @@ use clap::{Args as Group, Parser, Subcommand, ValueEnum};
 #[command(
     about = "A persistent terminal workspace with native local machine control and interactive clients."
 )]
-pub(crate) struct Args {
+pub(crate) struct Options {
     #[arg(long, global = true, help = "Read explicit bagua.toml")]
     pub config: Option<std::path::PathBuf>,
     #[arg(long = "no-config", global = true, conflicts_with = "config")]
@@ -136,7 +136,7 @@ pub(crate) enum Action {
         #[arg(long)]
         cwd: String,
         #[arg(long = "arg", allow_hyphen_values = true)]
-        args: Vec<String>,
+        arguments: Vec<String>,
         #[arg(long = "env")]
         environment: Vec<String>,
     },
@@ -264,14 +264,14 @@ impl Action {
             launch: Launch {
                 executable: None,
                 cwd: None,
-                args: Vec::new(),
+                arguments: Vec::new(),
                 environment: Vec::new(),
             },
         }
     }
 }
 
-impl Args {
+impl Options {
     pub fn selected(&self) -> &Action {
         self.action.as_ref().unwrap_or(&DEFAULT)
     }

@@ -1,7 +1,7 @@
 mod resize;
 
 use client::{App, Decor};
-use protocol::wire::{Context, Message, Screen};
+use protocol::wire::{Foreground, Message, Screen};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use terminal::{Color, Engine, Extent, Point};
 use workspace::{Geometry, Id, Operation, State, World};
@@ -59,8 +59,8 @@ fn picture(app: &App) -> terminal::Snapshot {
     engine.snapshot()
 }
 
-fn context() -> Context {
-    Context {
+fn context() -> Foreground {
+    Foreground {
         pid: 10,
         session: 10,
         started: 1,

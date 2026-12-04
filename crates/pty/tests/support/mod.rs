@@ -12,6 +12,6 @@ pub fn shell(script: &str) -> Launch {
         ]),
         Size::new(80, 24).unwrap(),
     );
-    launch.args = vec!["-c".into(), script.into()];
+    launch.arguments = vec!["-c".into(), script.into()];
     launch
 }

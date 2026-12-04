@@ -72,7 +72,7 @@ mod ctrl {
         let mut flags = table().lock().unwrap();
         let first = flags.is_empty();
         flags.push((id, Arc::clone(&stop)));
-        if first && unsafe { SetConsoleCtrlHandler(Some(handler), 1) } == 0 {
+        if first && unsafe { SetConsoleCtrlHandler(Some(dispatch), 1) } == 0 {
             flags.pop();
             return Err(io::Error::last_os_error());
         }
@@ -83,7 +83,7 @@ mod ctrl {
         FLAGS.get_or_init(|| Mutex::new(Vec::new()))
     }
 
-    unsafe extern "system" fn handler(event: u32) -> i32 {
+    unsafe extern "system" fn dispatch(event: u32) -> i32 {
         if !matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT) {
             return 0;
         }

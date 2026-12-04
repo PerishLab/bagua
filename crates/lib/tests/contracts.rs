@@ -101,7 +101,7 @@ mod injected {
         {
             Program {
                 executable: "/bin/sh".into(),
-                args: vec![
+                arguments: vec![
                     "-c".into(),
                     format!(
                         "printf '{tag}=%s|%s|%s|%s|%s\\n' \"$USER_KEEP\" \"$BAGUA_SOCKET\" \"$BAGUA_SESSION\" \"$BAGUA_WINDOW\" \"$BAGUA_PANE\"; exec /bin/sleep 60"
@@ -128,7 +128,7 @@ mod injected {
                 .into_owned();
             Program {
                 executable: comspec,
-                args: vec![
+                arguments: vec![
                     "/Q".into(),
                     "/K".into(),
                     format!(

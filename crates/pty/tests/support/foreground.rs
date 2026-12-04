@@ -26,7 +26,7 @@ fn foreground() {
     let nested = root.path().join("nested");
     std::fs::create_dir(&nested).unwrap();
     let mut launch = support::shell("");
-    launch.args = vec!["-i".into()];
+    launch.arguments = vec!["-i".into()];
     launch.cwd = root.path().into();
     launch.environment = radicula_process::Environment::new([
         ("PATH".into(), "/usr/bin:/bin".into()),

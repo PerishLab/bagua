@@ -15,7 +15,7 @@ pub(super) fn query(provider: Provider, origin: Origin, location: Location) -> R
     }))
     .map_err(|_| fault("request"))?;
     let mut child = Command::new(provider.executable)
-        .args(provider.args)
+        .args(provider.arguments)
         .current_dir("/")
         .env_clear()
         .stdin(Stdio::piped())

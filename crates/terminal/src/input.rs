@@ -13,7 +13,8 @@ pub enum Key {
     Previous,
     Next,
     Enter,
-    Tab,
+    #[serde(rename = "Tab")]
+    Tabulate,
     Backspace,
     Backtab,
     Alt(char),
@@ -87,7 +88,7 @@ impl Key {
             Self::Previous => Ok(b"\x1b[5~".into()),
             Self::Next => Ok(b"\x1b[6~".into()),
             Self::Enter => Ok(b"\r".into()),
-            Self::Tab => Ok(b"\t".into()),
+            Self::Tabulate => Ok(b"\t".into()),
             Self::Backtab => Ok(b"\x1b[Z".into()),
             Self::Alt(c) if !c.is_control() => Ok(format!("\x1b{c}").into_bytes()),
             Self::Alt(_) => Err(Failure::Input),

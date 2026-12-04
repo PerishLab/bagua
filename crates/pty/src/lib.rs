@@ -15,9 +15,9 @@ mod unsupported;
 mod windows;
 
 pub use error::{Failure, Stage};
-pub use io::{CHUNK, Interest, Ready, Transfer};
+pub use io::{CHUNK, Interest, Readiness, Transfer};
 pub use launch::Launch;
-pub use lifecycle::{Context, Event, Exit, GRACE, Lifecycle, State, Status, Transition};
+pub use lifecycle::{Event, Exit, Foreground, GRACE, Lifecycle, State, Status, Transition};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use linux::Process;
 pub use size::Size;

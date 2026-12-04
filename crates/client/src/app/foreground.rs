@@ -1,10 +1,10 @@
 use super::App;
-use protocol::{Failure, wire::Context};
+use protocol::{Failure, wire::Foreground};
 use std::time::Instant;
 use workspace::{Id, State};
 
 pub(crate) struct Record {
-    pub state: Option<Context>,
+    pub state: Option<Foreground>,
     pub at: Instant,
 }
 
@@ -12,7 +12,7 @@ impl App {
     pub fn context(
         &mut self,
         pane: Id,
-        state: Option<Context>,
+        state: Option<Foreground>,
         at: Instant,
     ) -> Result<(), Failure> {
         if let Some(state) = &state
@@ -100,7 +100,7 @@ impl App {
         }
     }
 
-    pub(crate) fn observed(&self, pane: Id) -> Option<&Context> {
+    pub(crate) fn observed(&self, pane: Id) -> Option<&Foreground> {
         if !self.running(pane) {
             return None;
         }

@@ -5,9 +5,9 @@ use std::{fs, path::Path};
 fn precedence() {
     let root = tempfile::tempdir().unwrap();
     let explicit = root.path().join("explicit.toml");
-    let configdir = root.path().join("bagua");
-    fs::create_dir_all(&configdir).unwrap();
-    let discovered = configdir.join("bagua.toml");
+    let folder = root.path().join("bagua");
+    fs::create_dir_all(&folder).unwrap();
+    let discovered = folder.join("bagua.toml");
     let pinned = if cfg!(windows) {
         r"C:\pinned.sock"
     } else {
@@ -37,7 +37,7 @@ fn precedence() {
     fs::write(&explicit, format!("[host]\nsocket='{pinned}'\n")).unwrap();
     fs::write(&discovered, format!("[host]\nsocket='{ambient}'\n")).unwrap();
     let resolve = |argv: &[&str], socket: Option<&str>| {
-        let mut args = crate::args::Args::parse_from(argv);
+        let mut args = crate::options::Options::parse_from(argv);
         let loaded = super::super::load(&args, &|key| match key {
             "BAGUA_SOCKET" => socket.map(Into::into),
             "LOCALAPPDATA" | "XDG_CONFIG_HOME" | "XDG_RUNTIME_DIR" => Some(home.as_str().into()),
@@ -79,7 +79,7 @@ fn precedence() {
         assert_eq!(args.socket.as_deref(), want.map(Path::new));
         assert!(loaded.runtime().is_none());
     }
-    let bad = crate::args::Args::parse_from(["bagua", "--no-config", "list"]);
+    let bad = crate::options::Options::parse_from(["bagua", "--no-config", "list"]);
     assert!(
         super::super::load(&bad, &|key| (key == "BAGUA_SOCKET")
             .then(|| "relative.sock".into()))

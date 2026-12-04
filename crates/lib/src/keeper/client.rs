@@ -2,7 +2,7 @@ use super::{
     codec::Pipe,
     spawn::{native, start},
 };
-use protocol::wire::{Context, Fault, Program, keeper};
+use protocol::wire::{Fault, Foreground, Program, keeper};
 use pty::{Exit, Size, Status, Transfer};
 use std::{
     collections::VecDeque,
@@ -153,7 +153,7 @@ impl Client {
         Ok(self.exit)
     }
 
-    pub fn context(&mut self) -> Result<Context, Fault> {
+    pub fn context(&mut self) -> Result<Foreground, Fault> {
         self.pipe.send(&keeper::Request::Context).map_err(native)?;
         let _ = self.pipe.flush();
         let deadline = Instant::now() + Duration::from_millis(500);

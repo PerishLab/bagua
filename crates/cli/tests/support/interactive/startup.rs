@@ -85,7 +85,7 @@ impl Fixture {
         }
     }
 
-    pub fn context(&self, pane: workspace::Id) -> protocol::wire::Context {
+    pub fn context(&self, pane: workspace::Id) -> protocol::wire::Foreground {
         let mut connection = Connection::connect(&self.path()).unwrap();
         connection.receive().unwrap();
         connection

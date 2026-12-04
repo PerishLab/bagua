@@ -20,12 +20,12 @@ pub struct Saved {
     pub header: bool,
     pub edge: Edge,
     pub sizing: Sizing,
-    pub windows: Vec<Tab>,
+    pub windows: Vec<Panel>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct Tab {
+pub struct Panel {
     pub name: String,
     pub automatic: bool,
     pub focus: usize,
@@ -38,8 +38,10 @@ pub enum Plan {
     Leaf(Leaf),
     Split {
         split: Split,
-        first: Box<Self>,
-        second: Box<Self>,
+        #[serde(rename = "first")]
+        leading: Box<Self>,
+        #[serde(rename = "second")]
+        trailing: Box<Self>,
     },
 }
 
@@ -179,7 +181,7 @@ fn save(session: &Session, leaves: &BTreeMap<Id, Leaf>) -> Saved {
                 .iter()
                 .position(|id| *id == window.focus())
                 .unwrap_or(0);
-            Tab {
+            Panel {
                 name: window.name().into(),
                 automatic: window.automatic(),
                 focus,
@@ -205,12 +207,12 @@ fn encode(tree: &Tree, leaves: &BTreeMap<Id, Leaf>, order: &mut Vec<Id>) -> Plan
         }
         Tree::Split {
             split,
-            first,
-            second,
+            leading,
+            trailing,
         } => Plan::Split {
             split: *split,
-            first: Box::new(encode(first, leaves, order)),
-            second: Box::new(encode(second, leaves, order)),
+            leading: Box::new(encode(leading, leaves, order)),
+            trailing: Box::new(encode(trailing, leaves, order)),
         },
     }
 }
@@ -218,8 +220,10 @@ fn encode(tree: &Tree, leaves: &BTreeMap<Id, Leaf>, order: &mut Vec<Id>) -> Plan
 fn count(plan: &Plan) -> Result<usize, Failure> {
     match plan {
         Plan::Leaf(_) => Ok(1),
-        Plan::Split { first, second, .. } => count(first)?
-            .checked_add(count(second)?)
+        Plan::Split {
+            leading, trailing, ..
+        } => count(leading)?
+            .checked_add(count(trailing)?)
             .ok_or(Failure::Capacity),
     }
 }
@@ -245,12 +249,12 @@ impl Builder<'_> {
             }
             Plan::Split {
                 split,
-                first,
-                second,
+                leading,
+                trailing,
             } => Ok(Tree::Split {
                 split: *split,
-                first: Box::new(self.build(first)?),
-                second: Box::new(self.build(second)?),
+                leading: Box::new(self.build(leading)?),
+                trailing: Box::new(self.build(trailing)?),
             }),
         }
     }

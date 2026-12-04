@@ -55,7 +55,7 @@ impl App {
         };
         let tracked = self
             .screen(place.pane)
-            .is_some_and(|screen| screen.modes.tracking != terminal::Tracking::Off);
+            .is_some_and(|screen| screen.modes.tracking != terminal::Tracking::Disabled);
         let local = event.modifiers.contains(KeyModifiers::SHIFT)
             || !tracked
             || self.history(place.pane).is_some();

@@ -119,7 +119,7 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.lpAttributeList = attributes.raw();
     let program = wide(launch.program.as_os_str());
-    let mut command = line(&launch.program, &launch.args);
+    let mut command = line(&launch.program, &launch.arguments);
     let mut environment = block(&launch.environment);
     let cwd = wide(launch.cwd.as_os_str());
     let mut info: PROCESS_INFORMATION = unsafe { zeroed() };

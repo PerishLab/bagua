@@ -57,7 +57,7 @@ fn discovery() {
         command
             .env("LOCALAPPDATA", home.path())
             .env("USERPROFILE", home.path())
-            .env("SYSTEMROOT", peer::systemroot());
+            .env("SYSTEMROOT", peer::windows());
         if let Some(socket) = extraenv {
             command.env("BAGUA_SOCKET", socket);
         }

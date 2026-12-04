@@ -147,7 +147,7 @@ fn historical(engine: &Engine, read: &protocol::wire::Read) -> protocol::wire::H
     };
     let top = read
         .top
-        .unwrap_or_else(|| range.next.saturating_sub(u64::from(back)).max(range.first));
+        .unwrap_or_else(|| range.next.saturating_sub(u64::from(back)).max(range.start));
     protocol::wire::History {
         ticket: read.ticket,
         scope: protocol::wire::Scope {
@@ -155,7 +155,7 @@ fn historical(engine: &Engine, read: &protocol::wire::Read) -> protocol::wire::H
             pane: Id::new(3).unwrap(),
             epoch: engine.epoch(),
         },
-        first: range.first,
+        start: range.start,
         next: range.next,
         top,
         column: read.column,

@@ -1,9 +1,9 @@
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod checks;
-mod context;
 mod decor;
 mod dispatch;
 mod flow;
+mod foreground;
 mod input;
 mod intent;
 mod recovery;

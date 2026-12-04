@@ -9,7 +9,7 @@ struct Data {
     selected: usize,
 }
 
-impl Context for Data {
+impl Lookup for Data {
     fn field(&self, field: Field) -> String {
         match field {
             Field::Window => self.index.to_string(),

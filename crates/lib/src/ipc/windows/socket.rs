@@ -1,6 +1,6 @@
 use super::{
     handle::{Handle, Security, code},
-    security::{canonical, peer, pipename, private, wide},
+    security::{canonical, peer, pipe, private, wide},
 };
 use std::{io, mem::zeroed, path::Path, ptr};
 use windows_sys::Win32::{
@@ -80,7 +80,7 @@ impl Socket {
     pub fn bind(path: &Path) -> io::Result<Self> {
         namespace(path)?;
         let mut security = Security::private()?;
-        let name = pipename(path)?;
+        let name = pipe(path)?;
         let listener = listen(&name, &mut security, true)?;
         let pending = Pending::new()?;
         let mut socket = Self {

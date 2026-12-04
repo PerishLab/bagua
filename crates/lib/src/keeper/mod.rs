@@ -7,7 +7,7 @@ mod spawn;
 pub(crate) use client::{Client, launch};
 pub use server::serve;
 
-use protocol::wire::{Context, Fault, keeper};
+use protocol::wire::{Fault, Foreground, keeper};
 use pty::{Exit, Process, Size, Status, Transfer};
 
 pub(crate) enum Runner {
@@ -65,10 +65,10 @@ impl Runner {
         }
     }
 
-    pub fn context(&mut self) -> Result<Context, Fault> {
+    pub fn context(&mut self) -> Result<Foreground, Fault> {
         match self {
             Self::Direct(process) => {
-                crate::host::context::translate(process.context().map_err(fault)?)
+                crate::host::foreground::translate(process.context().map_err(fault)?)
             }
             Self::Kept(client) => client.context(),
         }
@@ -125,7 +125,7 @@ pub fn prepare(spec: keeper::Launch) -> Option<pty::Launch> {
         radicula_process::Environment::new(environment),
         size,
     );
-    launch.args = spec.program.args.into_iter().map(Into::into).collect();
+    launch.arguments = spec.program.arguments.into_iter().map(Into::into).collect();
     Some(launch)
 }
 

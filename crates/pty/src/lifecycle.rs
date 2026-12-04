@@ -3,7 +3,7 @@ use std::time::Duration;
 pub const GRACE: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Context {
+pub struct Foreground {
     pub pid: u32,
     pub session: u32,
     pub started: u64,

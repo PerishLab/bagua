@@ -96,7 +96,7 @@ impl Mouse {
 
 impl Action {
     fn code(self, tracking: Tracking) -> Result<u8, Failure> {
-        if tracking == Tracking::Off {
+        if tracking == Tracking::Disabled {
             return Err(Failure::Inactive);
         }
         match self {

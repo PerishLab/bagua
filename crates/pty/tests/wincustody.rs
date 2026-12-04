@@ -40,7 +40,7 @@ fn script(body: &str) -> Launch {
         Environment::new(pairs),
         Size::new(80, 24).unwrap(),
     );
-    launch.args = vec![
+    launch.arguments = vec![
         "-NoLogo".into(),
         "-NoProfile".into(),
         "-NonInteractive".into(),

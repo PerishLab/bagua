@@ -49,7 +49,7 @@ fn control() {
             pane: Id::new(3).unwrap(),
             program: Program {
                 executable: "/bin/true".into(),
-                args: Vec::new(),
+                arguments: Vec::new(),
                 cwd: "/".into(),
                 environment: BTreeMap::new(),
             },

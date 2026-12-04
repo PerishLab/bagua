@@ -14,7 +14,7 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
     launch.check()?;
     let (master, slave) = open(launch.size)?;
     let mut command = Command::new(&launch.program);
-    command.args(&launch.args).current_dir(&launch.cwd);
+    command.args(&launch.arguments).current_dir(&launch.cwd);
     launch.environment.apply(&mut command);
     command.stdin(Stdio::from(
         slave

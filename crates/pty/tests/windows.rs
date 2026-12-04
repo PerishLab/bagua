@@ -52,7 +52,7 @@ fn script(body: &str) -> Launch {
         environment(&[]),
         Size::new(80, 24).unwrap(),
     );
-    launch.args = vec![
+    launch.arguments = vec![
         "-NoLogo".into(),
         "-NoProfile".into(),
         "-NonInteractive".into(),
@@ -81,7 +81,7 @@ fn explicit() {
         environment(&[("BAGUA_FIXTURE", "present")]),
         Size::new(80, 24).unwrap(),
     );
-    launch.args = vec![
+    launch.arguments = vec![
         "-NoLogo".into(),
         "-NoProfile".into(),
         "-NonInteractive".into(),
@@ -149,7 +149,7 @@ fn context() {
         environment(&[]),
         Size::new(80, 24).unwrap(),
     );
-    launch.args = vec!["/Q".into(), "/K".into(), "cd /D nested & echo READY".into()];
+    launch.arguments = vec!["/Q".into(), "/K".into(), "cd /D nested & echo READY".into()];
     let mut runner = Runner::new(launch);
     runner.until(b"READY");
     let observed = runner.process.context().unwrap();
@@ -198,13 +198,13 @@ fn validation() {
     launch.program = "powershell.exe".into();
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
     let mut launch = script("exit 0");
-    launch.args = vec!["bad\0argument".into()];
+    launch.arguments = vec!["bad\0argument".into()];
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
     let mut launch = script("exit 0");
     launch.environment = Environment::new([("bad=key".into(), "value".into())]);
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
     let mut launch = script("exit 0");
-    launch.args = vec!["x".repeat(65_537).into()];
+    launch.arguments = vec!["x".repeat(65_537).into()];
     assert!(matches!(Process::spawn(launch), Err(Failure::Input(_))));
 
     let mut process = Process::spawn(script("Start-Sleep -Seconds 30")).unwrap();

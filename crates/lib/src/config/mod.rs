@@ -131,8 +131,8 @@ pub struct Host {
 #[serde(deny_unknown_fields)]
 pub struct Provider {
     pub executable: PathBuf,
-    #[serde(default)]
-    pub args: Vec<String>,
+    #[serde(default, rename = "args")]
+    pub arguments: Vec<String>,
 }
 
 impl Host {
@@ -155,9 +155,9 @@ impl Provider {
             && name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-        let bounded = self.args.len() <= 32
+        let bounded = self.arguments.len() <= 32
             && self
-                .args
+                .arguments
                 .iter()
                 .all(|arg| arg.len() <= 4096 && !arg.contains('\0'));
         named && bounded && self.executable.is_absolute()
