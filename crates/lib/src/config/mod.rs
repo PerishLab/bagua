@@ -50,7 +50,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Cascade)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Cascade)]
 #[cascade(section, strict)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mouse {
@@ -62,6 +62,7 @@ pub struct Mouse {
     #[serde(rename = "copy_on_release")]
     #[cascade(name = "copy_on_release")]
     pub release: bool,
+    pub modifier: String,
 }
 
 impl Default for Mouse {
@@ -71,6 +72,7 @@ impl Default for Mouse {
             resize: true,
             drag: true,
             release: true,
+            modifier: if cfg!(windows) { "alt" } else { "shift" }.into(),
         }
     }
 }

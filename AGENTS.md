@@ -72,7 +72,7 @@ prefix 字面发送、release、paste 与畸形输入有不同状态迁移。ter
 
 layout/focus 意图仅在可靠完成、已校验 catalog 中的 applied revision、以及任何新建 pane 的 start 结果之后绑定后续输入。延迟的 client 手势是有界 FIFO 数据，不是第二份 World 或 replay 日志。retire 在原生清理完成前携带已应用模型变更。已知拒绝丢弃受影响的延迟意图链与不完整输入分帧，然后接受新意图且不发 Escape 确认。无效本地导航与空操作焦点变更不产生 layout 依赖。未知结果阻塞路由，直到未完成原生工作之后的新鲜显式 catalog 读取完成。恢复有有界、仅 client 的退出。Escape 永不确认未知结果。已准入命令保留精确 target 与字节保管。viewport 报告保留焦点。指针坐标不得越过更早的键盘意图，也不得被静默重绑到已变 layout。
 
-外层鼠标报告跟随 client 处理需要：默认按钮按住移动；全移动要求可见、能接收的 live 应用。禁用处理即禁用报告。唯一 presentation writer 相对已提交 frame baseline 序列化 mode 迁移，即使无 cell 变化。本地捕获、冻结 pane、隐藏 window、观察者与恢复不得独立请求 idle motion。到来的应用事件保持有序输入，不是合并的 presentation 流。鼠标捕获绑定 pane 矩形或精确模型 divider，并在几何失效、退役或本地准入拒绝时取消。divider 调整在 World 中原子校验先前 split 与几何；释放提交一条命令。应用跟踪与本地选择路由分离，Shift 做本地选择。
+外层鼠标报告跟随 client 处理需要：默认按钮按住移动；全移动要求可见、能接收的 live 应用。禁用处理即禁用报告。唯一 presentation writer 相对已提交 frame baseline 序列化 mode 迁移，即使无 cell 变化。本地捕获、冻结 pane、隐藏 window、观察者与恢复不得独立请求 idle motion。到来的应用事件保持有序输入，不是合并的 presentation 流。鼠标捕获绑定 pane 矩形或精确模型 divider，并在几何失效、退役或本地准入拒绝时取消。divider 调整在 World 中原子校验先前 split 与几何；释放提交一条命令。应用跟踪与本地选择路由分离，由可配置 `[mouse] modifier`（Windows 默认 `alt`、Linux 默认 `shift`）做本地选择。
 
 Live Escape 属于应用。Prefix Escape 只取消 prefix。Copy Escape 回到 Live。成功的显式 copy 与 copy-on-release 也回到 Live；失败 copy 保留 selection 与先前 buffer。显式 history 浏览保持冻结直至退出，独立于新输出。mode、观察角色与连接恢复与瞬时 notice 分开可见。notice 两秒后过期且不消费输入。窄 viewport 优先 mode 与可操作反馈，再装饰。client copy 上限独立于 host paste 预算。溢出保留先前 buffer。只有显式用户选择可在 client 配置下入队外层 OSC52 效果。应用 OSC 字符串永不穿透。copy 效果与合并 frame 分开，保留有界 FIFO 保管；一个 TTY writer 先完成活动 frame 再开始效果。reload 管未来效果，不取消已准入效果。清理在界内排空活动输出与可靠效果，把不完整输出报为 unknown，并尝试恢复终端。发送 OSC52 永不证明 OS clipboard。
 

@@ -12,6 +12,8 @@ pub(super) fn check(config: &bagua::config::Config) -> Result<(client::Keys, Dur
     client::Clipboard::new(&config.clipboard.target, config.clipboard.limit).map_err(|_| {
         Error::config("clipboard: target must be local or osc52; limit must be 1..=1048576 bytes")
     })?;
+    client::Mouse::modifier(&config.mouse.modifier)
+        .map_err(|_| Error::config("mouse.modifier: expected alt or shift"))?;
     config.history.check().map_err(|_| {
         Error::config(
             "history: lines must be 0..=50000, bytes <=67108864 and bytes <= total <=268435456",

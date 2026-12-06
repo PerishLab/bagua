@@ -69,7 +69,7 @@ fn mouse(kind: MouseEventKind) -> MouseEvent {
         kind,
         column: 0,
         row: 0,
-        modifiers: KeyModifiers::SHIFT,
+        modifiers: Mouse::default().modifier,
     }
 }
 
@@ -239,4 +239,62 @@ fn history() {
     let rendered = String::from_utf8(app.draw().unwrap()).unwrap();
     assert!(rendered.contains("\x1b[?1002h\x1b[?1003h\x1b[?1006h"));
     assert!(!rendered.contains("\x1b[?1002l\x1b[?1003h"));
+}
+
+#[test]
+fn modifier() {
+    let (mut app, mut world) = setup();
+    let left = app.focus().unwrap();
+    let revision = app.screen(left).unwrap().revision;
+    let split = Split {
+        axis: Axis::Columns,
+        ratio: Ratio::new(500).unwrap(),
+    };
+    world
+        .apply(app.actor(), Operation::Split { pane: left, split })
+        .unwrap();
+    app.catalog(world.snapshot()).unwrap();
+    let right = app.focus().unwrap();
+    world.observe(right, State::Running).unwrap();
+    world.apply(app.actor(), Operation::Focus(left)).unwrap();
+    app.catalog(world.snapshot()).unwrap();
+    let mut state = screen(&app, left, b"\x1b[?1000h\x1b[?1006halpha");
+    state.revision = revision.next().unwrap();
+    app.accept(Message::Screen { pane: left, state }).unwrap();
+    install(&mut app, right, b"\x1b[?1000h\x1b[?1006homega");
+    let divider = app.placements().unwrap()[0].rect.geometry.columns();
+    let tap = |kind, column, modifiers| MouseEvent {
+        column,
+        modifiers,
+        ..mouse(kind)
+    };
+    for (chosen, other) in [
+        (KeyModifiers::ALT, KeyModifiers::SHIFT),
+        (KeyModifiers::SHIFT, KeyModifiers::ALT),
+    ] {
+        let prefs = Mouse {
+            modifier: chosen,
+            ..Mouse::default()
+        };
+        app.preferences(prefs, Clipboard::default());
+        let down = app
+            .mouse(tap(MouseEventKind::Down(MouseButton::Left), 0, other))
+            .unwrap();
+        assert!(matches!(down.as_slice(), [Command::Send { .. }]));
+        app.mouse(tap(MouseEventKind::Up(MouseButton::Left), 0, other))
+            .unwrap();
+        let border = tap(MouseEventKind::Down(MouseButton::Left), divider, chosen);
+        assert!(app.mouse(border).unwrap().is_empty() && !app.pointing());
+        app.mouse(tap(MouseEventKind::Down(MouseButton::Left), 0, chosen))
+            .unwrap();
+        app.mouse(tap(MouseEventKind::Drag(MouseButton::Left), 60, chosen))
+            .unwrap();
+        app.mouse(tap(MouseEventKind::Up(MouseButton::Left), 60, chosen))
+            .unwrap();
+        let pasted = Command::Send {
+            pane: left,
+            input: Input::Paste("alpha".into()),
+        };
+        assert_eq!(app.handle(Gesture::Paste).unwrap(), vec![pasted]);
+    }
 }

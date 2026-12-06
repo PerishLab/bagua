@@ -163,6 +163,17 @@ pub struct Mouse {
     pub resize: bool,
     pub drag: bool,
     pub release: bool,
+    pub modifier: crossterm::event::KeyModifiers,
+}
+
+impl Mouse {
+    pub fn modifier(value: &str) -> Result<crossterm::event::KeyModifiers, Failure> {
+        match value {
+            "alt" => Ok(crossterm::event::KeyModifiers::ALT),
+            "shift" => Ok(crossterm::event::KeyModifiers::SHIFT),
+            _ => Err(Failure::Payload),
+        }
+    }
 }
 
 impl Default for Mouse {
@@ -172,6 +183,11 @@ impl Default for Mouse {
             resize: true,
             drag: true,
             release: true,
+            modifier: if cfg!(windows) {
+                crossterm::event::KeyModifiers::ALT
+            } else {
+                crossterm::event::KeyModifiers::SHIFT
+            },
         }
     }
 }
