@@ -5,6 +5,7 @@ prefix = "C-q"
 escape_ms = 50
 
 [bindings.prefix]
+l = "links"
 '\' = "split-columns"
 '-' = "split-rows"
 '=' = "window"

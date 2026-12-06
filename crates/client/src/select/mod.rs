@@ -120,8 +120,7 @@ impl App {
                 return Err(Failure::Capacity);
             }
         }
-        self.copies.push(&copied, self.copying.outer)?;
-        self.clipboard = copied;
+        self.store(copied)?;
         self.live();
         self.status(format!(
             "Copied {} bytes locally{}",

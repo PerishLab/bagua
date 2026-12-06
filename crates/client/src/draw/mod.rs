@@ -50,7 +50,11 @@ impl App {
             point.y += self.decor.status.inset();
         }
         let paint = Paint {
-            tracking: self.tracking(),
+            tracking: if self.picking() && self.mouse.enabled {
+                terminal::Tracking::Drag
+            } else {
+                self.tracking()
+            },
             rows: rows
                 .iter()
                 .enumerate()
@@ -77,7 +81,7 @@ impl App {
         if y >= place.rect.geometry.rows() {
             return;
         }
-        if let Some((text, active)) = self.overlay(place, y) {
+        if let Some((text, active)) = self.preview(place, y).or_else(|| self.overlay(place, y)) {
             let span = self.span(place.rect.x, place.rect.x + place.rect.geometry.columns());
             row.label(span, &text, tone(false, 0, active));
             return;
@@ -214,7 +218,7 @@ impl App {
 
     fn cursor(&self, places: &[Placement]) -> Option<Point> {
         let focus = self.focus()?;
-        if self.reading().is_some() {
+        if self.reading().is_some() || self.picking() {
             return None;
         }
         let screen = self.painted(focus)?;
@@ -232,7 +236,7 @@ impl App {
     }
 }
 
-fn origin(screen: &Screen, place: Placement) -> u16 {
+pub(crate) fn origin(screen: &Screen, place: Placement) -> u16 {
     screen
         .cursor
         .position

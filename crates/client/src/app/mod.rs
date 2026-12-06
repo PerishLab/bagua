@@ -15,6 +15,7 @@ use workspace::{Id, Placement, Session, Snapshot};
 
 pub struct App {
     pub(crate) mounts: crate::mount::Mounts,
+    pub(crate) links: Option<crate::links::Picker>,
     pub(super) actor: Id,
     pub(super) session: Id,
     pub(super) catalog: Option<Snapshot>,
@@ -51,6 +52,7 @@ impl App {
     pub fn new(actor: Id, session: Id, viewport: Extent) -> Self {
         Self {
             mounts: Default::default(),
+            links: None,
             actor,
             session,
             viewport: bounded(viewport),
@@ -247,8 +249,11 @@ impl App {
         self.retain();
         self.pointer();
         self.clamp();
-        if focus != self.focus() && (self.past.active() || self.selection.is_some()) {
-            self.live();
+        if focus != self.focus() {
+            self.unlink();
+            if self.past.active() || self.selection.is_some() {
+                self.live();
+            }
         }
         if let Some(view) = &self.past.view
             && extents.get(&view.scope.pane) != Some(&view.screen.extent)

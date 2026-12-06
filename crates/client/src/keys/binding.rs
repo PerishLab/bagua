@@ -149,6 +149,7 @@ fn action(text: &str) -> Result<Option<Gesture>, Failure> {
         "page-up" => Gesture::History(-1),
         "page-down" => Gesture::History(1),
         "mount" => Gesture::Mount,
+        "links" => Gesture::Links,
         "live" => Gesture::Live,
         "left" => Gesture::Pan(terminal::Key::Left),
         "right" => Gesture::Pan(terminal::Key::Right),

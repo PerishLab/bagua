@@ -70,6 +70,7 @@ pub(super) struct Runner {
     pub(super) bytes: usize,
     leaving: Option<Instant>,
     pub(super) config: crate::config::Loaded,
+    browser: input::Browser,
     endpoint: Option<std::path::PathBuf>,
     restarting: bool,
 }
@@ -99,6 +100,7 @@ impl Runner {
             bytes: 0,
             leaving: None,
             config: crate::config::Loaded::disabled(),
+            browser: input::Browser::default(),
             endpoint: None,
             restarting: false,
         }
@@ -132,6 +134,7 @@ impl Runner {
         let mut presentation = Presentation::new(Instant::now() - Duration::from_secs(1));
         while !stop.load(Ordering::Relaxed) {
             self.recover()?;
+            self.browser.reap();
             self.app.tick(Instant::now(), std::time::SystemTime::now());
             self.copies(terminal);
             if self.app.done() && self.leaving.is_none() {

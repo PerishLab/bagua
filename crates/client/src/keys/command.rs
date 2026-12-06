@@ -22,6 +22,7 @@ pub(super) fn command(code: KeyCode) -> Result<Gesture, Failure> {
         KeyCode::Down => Gesture::Pan(Key::Down),
         KeyCode::Char('?') => Gesture::Help,
         KeyCode::Char('m') => Gesture::Mount,
+        KeyCode::Char('l') => Gesture::Links,
         KeyCode::Char('r') => Gesture::Reload,
         KeyCode::PageUp => Gesture::History(-1),
         KeyCode::PageDown => Gesture::History(1),

@@ -76,6 +76,8 @@ layout/focus 意图仅在可靠完成、已校验 catalog 中的 applied revisio
 
 Live Escape 属于应用。Prefix Escape 只取消 prefix。Copy Escape 回到 Live。成功的显式 copy 与 copy-on-release 也回到 Live；失败 copy 保留 selection 与先前 buffer。显式 history 浏览保持冻结直至退出，独立于新输出。mode、观察角色与连接恢复与瞬时 notice 分开可见。notice 两秒后过期且不消费输入。窄 viewport 优先 mode 与可操作反馈，再装饰。client copy 上限独立于 host paste 预算。溢出保留先前 buffer。只有显式用户选择可在 client 配置下入队外层 OSC52 效果。应用 OSC 字符串永不穿透。copy 效果与合并 frame 分开，保留有界 FIFO 保管；一个 TTY writer 先完成活动 frame 再开始效果。reload 管未来效果，不取消已准入效果。清理在界内排空活动输出与可靠效果，把不完整输出报为 unknown，并尝试恢复终端。发送 OSC52 永不证明 OS clipboard。
 
+`Prefix+l`（可绑定的 `links`）打开焦点 pane 内的链接选择器。客户端从可见画面（含冻结历史）提取被引用的 OSC 8 URI 和可见 HTTP(S) 文本，按逆视觉顺序最多保留 32 个去重候选，单条最多 2048 字节。文本扫描连接软换行，以及接近右边界、下一行缩进一致的硬换行。ConPTY 可把右边界的空单元格绘制为显式空格，下一行须由查询或路径分隔符开始，才能跨越这样的边界填充。选择器接管键盘和鼠标，显式复制沿用剪贴板预算与 OSC52 队列。显式打开仅由桌面客户端调用默认浏览器，SSH、无桌面或无法启动时回退为复制。
+
 World 拥有作为 session layout 状态的 header inset。placement 区分外框与应用内容矩形；host PTY、terminal grid、layout 准入与 client replica 消费同一权威画布。被拒绝的预留永不把 header 画到应用 cell 上。显示元数据经既有原生 context 契约做有界可见 pane 读取，带观察年龄与 unavailable/expired 状态；永不喂给启动 cwd，也不授予进程权威。metadata job 占 client job 的一小份额，跟随输入优先级，后台拒绝时不擦除用户反馈。prefix waiting 是独立呈现事实。
 
 paint 含完整 typed 行与 cursor 状态。diff 只与上一幅完全写出的 paint 比较；offered 或已合并 paint 不得作 baseline。copy 效果夹在完整 frame 之间并保留该 baseline。几何变化刷新整屏。pane 等待新 screen 时，上一幅已准入 screen 可画在当前内容矩形内。client 在每次终端尺寸变化时更新 viewport，并在尺寸稳定期间向 host 合并报告。Windows 上稳定后第一次仅高度 viewport 变化可立即绘制；后续变化与普通更新保持正常 frame 节奏。controller 垂直缩放单 pane 视图时，临时 frame 使用未来 pane 边界。更短 pane 相对旧应用 cursor 裁剪保留行，跟随 terminal 引擎的 shrink 规则。投影 cursor 跟随已显示行。只有实际可见性变化才发送 cursor show/hide。鼠标事件与 history 读取继续要求权威坐标。未变画面不发字节；时间/元数据刷新跟随已声明有界间隔。

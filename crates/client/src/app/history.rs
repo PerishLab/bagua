@@ -54,6 +54,7 @@ impl App {
     }
 
     pub(crate) fn live(&mut self) {
+        self.unlink();
         self.cancel();
         self.past.view = None;
         self.past.wanted = None;
