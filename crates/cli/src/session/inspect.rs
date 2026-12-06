@@ -150,6 +150,7 @@ mod tests {
             text: text.into(),
             width,
             style: blank(),
+            link: None,
         }
     }
 
@@ -196,6 +197,7 @@ mod tests {
             },
             cells,
             wrapped: vec![false; 3],
+            links: Vec::new(),
         }
     }
 

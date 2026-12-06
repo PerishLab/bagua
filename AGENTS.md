@@ -48,7 +48,7 @@ wire11 携带显式 header 边、automatic-name 标志、每次运行的 host `i
 
 ### 终端、PTY、历史与平台
 
-`PROFILE`、`EXCLUDED`、资源常量与可执行测试拥有精确 VT 范围。依赖关闭增长中的 OSC buffer；未经资源契约再资格不得传递启用该 feature。隔离 callback adapter 只保留上游 trait 签名；event 与 query 策略留在该 Ectropy 边界外的 Bagua 源码。完整 grapheme shaping、history reflow、DECAWM 切换以及超出已声明 flag-1 子集的键盘增强不在当前 profile 内；保留显式不支持报告与拒绝，不得声称完整 VT 覆盖。
+`PROFILE`、`EXCLUDED`、资源常量与可执行测试拥有精确 VT 范围。依赖关闭增长中的 OSC buffer；未经资源契约再资格不得传递启用该 feature。受限 `OSC 8` 超链接旁路仅接纳 `<= 2048` 字节、纯可打印 ASCII（排除空白、控制字节、`\x1b` 与 `\`）的 `http://` 与 `https://` URI，按每屏最多 `64` 条去重并在未引用槽回收后再拒绝超限链接。隔离 callback adapter 只保留上游 trait 签名；event 与 query 策略留在该 Ectropy 边界外的 Bagua 源码。完整 grapheme shaping、history reflow、DECAWM 切换以及超出已声明 flag-1 子集的键盘增强不在当前 profile 内；保留显式不支持报告与拒绝，不得声称完整 VT 覆盖。
 
 terminal 与 PTY 托管于 Linux x86_64（Unix PTY）与 Windows x86_64（ConPTY over overlapped pipes），使用显式启动数据、有界非阻塞 IO 与直接子进程退役/回收。EOF、exit 与 closure 是独立事实。退役关闭 PTY handle 并 signal 或终止所拥有的直接子进程，不承诺任意后代回收。host 必须在退役后继续驱动观察，并在 backpressure 下保留未写入字节。host 相对 live 与 retiring 资源预算预演模型变异。已接受输入在断开后保留未写入后缀。完成跟随真实字节写入或原生回收；模型应用是另一事实。
 
@@ -66,7 +66,7 @@ socket 位于显式提供的规范私有用户目录。peer 身份来自 OS：Li
 
 ### 客户端呈现、输入、绘制与模板
 
-交互 client 经同一本地 protocol 消费 typed 完整 snapshot。replica 在安装前校验 target、dimensions、cells 与 revision。pane 退役永不复活显示。selection 冻结本地副本，永不写 host 状态。本地 copy buffer 不是 OS clipboard 主张。client 输出由 typed cell/style 生成，并以检查过的边界裁剪。原始 PTY 数据与 host escape 字符串永不穿到外层终端。input、pending request 与 output 各自独立有界；仅 presentation 合并；相邻未发送文本可批量但不改字节序。正常/错误清理恢复终端 mode。client 死亡不得退役被托管进程。外层终端选用普通现代 UTF-8 VT/SGR-mouse；不资格每一个模拟器、扩展键协议或不受支持的 shaping。其他原生平台需要各自证据。
+交互 client 经同一本地 protocol 消费 typed 完整 snapshot。replica 在安装前校验 target、dimensions、cells、受限 `links` 表与 revision。pane 退役永不复活显示。selection 冻结本地副本，永不写 host 状态。本地 copy buffer 不是 OS clipboard 主张。client 输出由 typed cell/style 生成，并以检查过的边界裁剪；行级 `OSC 8` 绘制仅对已校验 `http`/`https` 槽发出配对超链接，并在无链接单元格、分屏边框、浮层与行尾无条件闭合。原始 PTY 数据与未清洗 host escape 字符串永不穿到外层终端。input、pending request 与 output 各自独立有界；仅 presentation 合并；相邻未发送文本可批量但不改字节序。正常/错误清理恢复终端 mode。client 死亡不得退役被托管进程。外层终端选用普通现代 UTF-8 VT/SGR-mouse；不资格每一个模拟器、扩展键协议或不受支持的 shaping。其他原生平台需要各自证据。
 
 prefix 字面发送、release、paste 与畸形输入有不同状态迁移。terminal 拥有每 pane 键盘 mode、独立有界 primary/alternate 栈，以及对 typed key 的新鲜编码。push/set 只采纳受支持的 flag-1 mask（含组合）；query 报告实际 flags；含未知位的请求仍算不受支持。对该 mask 适用有效 replace/set/clear；畸形形式保持状态不变。flag-1 支持不得声称其他 enhancement flag 或未检查的 raw transport。内部应用协商只对其拥有的 PTY 产生回复。交互 client 独立 push/pop 外层终端 mode；被托管 escape 字符串永不穿越该边界。自动焦点更新在无需清除暂停 history 或 selection 时保留无关 client 反馈。
 

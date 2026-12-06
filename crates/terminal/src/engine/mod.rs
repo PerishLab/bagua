@@ -26,7 +26,7 @@ impl Engine {
                 events::Events::new(crate::History::new(history, bytes)?, extent.width()),
             ),
             extent,
-            stream: stream::Stream::default(),
+            stream: stream::Stream::new(extent),
             history,
             revision: Revision::default(),
             epoch: 0,
@@ -71,6 +71,7 @@ impl Engine {
         }
         let revision = self.revision.next().ok_or(Failure::Revision)?;
         let epoch = self.epoch.checked_add(1).ok_or(Failure::Revision)?;
+        self.stream.resize(self.parser.screen(), extent);
         self.parser
             .screen_mut()
             .set_size(extent.height, extent.width);
@@ -82,12 +83,14 @@ impl Engine {
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        let screen = self.parser.screen();
         Snapshot::new(
-            self.parser.screen().clone(),
+            screen.clone(),
             self.revision,
             self.history().clone(),
             self.modes().keyboard,
         )
+        .attach(self.stream.table(screen))
     }
 
     pub fn history(&self) -> &crate::History {

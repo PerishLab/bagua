@@ -12,6 +12,8 @@ pub struct Screen {
     pub modes: Modes,
     pub cells: Vec<Cell>,
     pub wrapped: Vec<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
 }
 
 impl crate::Stamped for Screen {
@@ -38,6 +40,7 @@ impl From<&Snapshot> for Screen {
             wrapped: (0..extent.height())
                 .map(|row| snapshot.wrapped(row))
                 .collect(),
+            links: snapshot.links(),
         }
     }
 }

@@ -100,6 +100,10 @@ impl App {
             let mut cell = screen.cells
                 [usize::from(y) * usize::from(screen.extent.width()) + usize::from(x)]
             .clone();
+            let mut uri = cell
+                .link
+                .and_then(|slot| screen.links.get(usize::from(slot.get() - 1)))
+                .cloned();
             let selected = self.selection.as_ref().is_some_and(|selection| {
                 selection.contains(place.pane, Point { x, y })
                     || (cell.width == 2 && selection.contains(place.pane, Point { x: x + 1, y }))
@@ -108,8 +112,9 @@ impl App {
             if cell.width == 2 && x + 1 == columns {
                 cell.text.clear();
                 cell.width = 1;
+                uri = None;
             }
-            row.put(local, cell);
+            row.put(local, cell, uri);
         }
     }
 

@@ -35,6 +35,8 @@ pub struct Cell {
     pub text: String,
     pub width: u8,
     pub style: Style,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<std::num::NonZeroU8>,
 }
 
 impl From<&vt100::Cell> for Cell {
@@ -58,6 +60,7 @@ impl From<&vt100::Cell> for Cell {
                 underline: cell.underline(),
                 inverse: cell.inverse(),
             },
+            link: None,
         }
     }
 }

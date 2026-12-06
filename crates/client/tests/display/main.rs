@@ -1,3 +1,4 @@
+mod hyperlinks;
 mod resize;
 
 use client::{App, Decor};

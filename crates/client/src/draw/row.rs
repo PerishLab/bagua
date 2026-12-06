@@ -4,6 +4,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) struct Row {
     cells: Vec<Cell>,
+    links: Vec<Option<String>>,
     targets: Vec<Option<workspace::Id>>,
 }
 
@@ -30,10 +31,12 @@ impl Row {
                 Cell {
                     text: String::new(),
                     width: 1,
-                    style: tone(false, 0, false)
+                    style: tone(false, 0, false),
+                    link: None,
                 };
                 usize::from(width)
             ],
+            links: vec![None; usize::from(width)],
             targets: vec![None; usize::from(width)],
         }
     }
@@ -45,7 +48,9 @@ impl Row {
                     text: String::new(),
                     width: 1,
                     style,
+                    link: None,
                 };
+                self.links[usize::from(x)] = None;
                 self.targets[usize::from(x)] = None;
             }
         }
@@ -82,14 +87,18 @@ impl Row {
                 text: c.to_string(),
                 width: size as u8,
                 style,
+                link: None,
             };
+            self.links[usize::from(x)] = None;
             last = Some(usize::from(x));
             if size == 2 {
                 self.cells[usize::from(x + 1)] = Cell {
                     text: String::new(),
                     width: 0,
                     style,
+                    link: None,
                 };
+                self.links[usize::from(x + 1)] = None;
             }
             x += size;
         }
@@ -103,7 +112,7 @@ impl Row {
         }
     }
 
-    pub fn put(&mut self, index: u16, mut cell: Cell) {
+    pub fn put(&mut self, index: u16, mut cell: Cell, mut uri: Option<String>) {
         let index = usize::from(index);
         if index >= self.cells.len() {
             return;
@@ -112,22 +121,37 @@ impl Row {
             0 if index == 0 || self.cells[index - 1].width != 2 => {
                 cell.width = 1;
                 cell.text.clear();
+                uri = None;
             }
             2 if index + 1 == self.cells.len() => {
                 cell.width = 1;
                 cell.text.clear();
+                uri = None;
             }
             _ => {}
         }
+        cell.link = None;
         self.cells[index] = cell;
+        self.links[index] = uri;
     }
 
     pub fn encode(&self, y: u16) -> String {
         let mut output = format!("\x1b[0m\x1b[{};1H", y + 1);
         let mut previous = None;
-        for cell in &self.cells {
+        let mut active: Option<&str> = None;
+        for (index, cell) in self.cells.iter().enumerate() {
             if cell.width == 0 {
                 continue;
+            }
+            let next = self.links[index].as_deref();
+            if active != next {
+                if active.is_some() {
+                    output.push_str("\x1b]8;;\x1b\\");
+                }
+                if let Some(uri) = next {
+                    write!(output, "\x1b]8;;{uri}\x1b\\").unwrap();
+                }
+                active = next;
             }
             if previous != Some(cell.style) {
                 sgr(&mut output, cell.style);
@@ -140,6 +164,9 @@ impl Row {
                 (false, true) => output.push_str(&cell.text),
                 _ => output.push_str(&" ".repeat(usize::from(cell.width))),
             }
+        }
+        if active.is_some() {
+            output.push_str("\x1b]8;;\x1b\\");
         }
         output.push_str("\x1b[0m");
         output

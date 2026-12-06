@@ -46,7 +46,7 @@ impl Paint {
             });
         }
         if initial {
-            output.push_str("\x1b[0m\x1b[2J");
+            output.push_str("\x1b]8;;\x1b\\\x1b[0m\x1b[2J");
         }
         for row in changed {
             output.push_str(row);

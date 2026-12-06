@@ -6,6 +6,7 @@ pub const ROWS: u16 = 256;
 pub const HISTORY: usize = 50_000;
 pub const CELLS: usize = 1_048_576;
 pub const CHUNK: usize = 4096;
+pub const LINKS: usize = 64;
 
 pub const PROFILE: &[&str] = &[
     "streaming UTF-8 with bounded combining cells and CJK continuation",
@@ -19,6 +20,7 @@ pub const PROFILE: &[&str] = &[
     "X10/normal/drag/motion tracking with legacy or SGR mouse encoding",
     "primary device/status/cursor/character-size queries, explicit replies and bell counts",
     "DECSET 2026 synchronized updates with bounded presentation hold",
+    "bounded http/https OSC 8 hyperlinks with per-screen deduplication",
 ];
 
 pub const EXCLUDED: &[&str] = &[
@@ -26,7 +28,7 @@ pub const EXCLUDED: &[&str] = &[
     "full grapheme shaping, emoji ZWJ and unbounded combining sequences",
     "history reflow when changing column count",
     "UTF-8 mouse encoding; keyboard enhancement flags 2/4/8/16, lock/super/media/keypad keys",
-    "OSC metadata, clipboard, hyperlinks, images and DCS extensions",
+    "OSC metadata, clipboard, non-http hyperlinks, images and DCS extensions",
     "application-requested window resize and external terminal side effects",
     "malformed UTF-8 replacement display and full VT standards conformance",
 ];

@@ -1,4 +1,4 @@
-use crate::{Cell, Cursor, Extent, Failure, History, Modes, Revision};
+use crate::{Cell, Cursor, Extent, Failure, History, Modes, Revision, links::Table};
 
 #[derive(Clone)]
 pub struct Snapshot {
@@ -9,6 +9,7 @@ pub struct Snapshot {
     rows: Vec<(Vec<Cell>, bool)>,
     column: u16,
     keyboard: u8,
+    table: Table,
 }
 
 impl Snapshot {
@@ -26,6 +27,20 @@ impl Snapshot {
             rows: Vec::new(),
             column: 0,
             keyboard,
+            table: Table::default(),
+        }
+    }
+
+    pub(crate) fn attach(mut self, table: Table) -> Self {
+        self.table = table;
+        self
+    }
+
+    pub fn links(&self) -> Vec<String> {
+        if self.offset == 0 {
+            self.table.links()
+        } else {
+            Vec::new()
         }
     }
 
@@ -71,7 +86,11 @@ impl Snapshot {
                 .get(usize::from(position.x))
                 .cloned();
         }
-        self.screen.cell(position.y, position.x).map(Cell::from)
+        self.screen.cell(position.y, position.x).map(|raw| {
+            let mut cell = Cell::from(raw);
+            cell.link = self.table.slot(position);
+            cell
+        })
     }
 
     pub fn wrapped(&self, row: u16) -> bool {
