@@ -37,6 +37,14 @@ impl Events {
         self.unsupported += 1;
     }
 
+    pub fn adjust(&mut self, delta: i8) {
+        if delta < 0 {
+            self.unsupported = self.unsupported.saturating_sub(delta.unsigned_abs().into());
+        } else {
+            self.unsupported = self.unsupported.saturating_add(delta.unsigned_abs().into());
+        }
+    }
+
     pub fn respond(
         &mut self,
         screen: &vt100::Screen,

@@ -14,6 +14,11 @@ pub(super) fn screen(screen: &Screen) -> Result<(), Failure> {
     if screen.modes.keyboard > 1 {
         return Err(Failure::Payload);
     }
+    if screen.links.len() > terminal::LINKS
+        || !screen.links.iter().all(|uri| terminal::hyperlink(uri))
+    {
+        return Err(Failure::Payload);
+    }
     if screen.cursor.position.x >= screen.extent.width()
         || screen.cursor.position.y >= screen.extent.height()
     {
@@ -23,6 +28,12 @@ pub(super) fn screen(screen: &Screen) -> Result<(), Failure> {
         if cell.width > 2 || cell.text.len() > 22 || cell.text.chars().any(char::is_control) {
             return Err(Failure::Payload);
         }
+        if cell
+            .link
+            .is_some_and(|slot| usize::from(slot.get()) > screen.links.len())
+        {
+            return Err(Failure::Payload);
+        }
         match cell.width {
             0 if index % width == 0
                 || screen.cells[index - 1].width != 2
@@ -30,7 +41,10 @@ pub(super) fn screen(screen: &Screen) -> Result<(), Failure> {
             {
                 return Err(Failure::Payload);
             }
-            2 if index % width + 1 == width || screen.cells[index + 1].width != 0 => {
+            2 if index % width + 1 == width
+                || screen.cells[index + 1].width != 0
+                || screen.cells[index + 1].link != cell.link =>
+            {
                 return Err(Failure::Payload);
             }
             _ => {}

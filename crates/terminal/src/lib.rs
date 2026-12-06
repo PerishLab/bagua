@@ -6,6 +6,7 @@ mod events;
 mod history;
 mod input;
 mod keyboard;
+mod links;
 mod mouse;
 mod profile;
 mod screen;
@@ -14,8 +15,9 @@ pub use engine::Engine;
 pub use events::Report;
 pub use history::{History, Line, PAGE, Range, STORAGE};
 pub use input::{Input, Key};
+pub use links::hyperlink;
 pub use mouse::{Action, Button, Direction, Modifiers, Mouse, Point};
-pub use profile::{CELLS, CHUNK, COLUMNS, EXCLUDED, HISTORY, PROFILE, ROWS, SOURCE};
+pub use profile::{CELLS, CHUNK, COLUMNS, EXCLUDED, HISTORY, LINKS, PROFILE, ROWS, SOURCE};
 pub use screen::Snapshot;
 pub use screen::{Cell, Color, Cursor, Encoding, Modes, Style, Tracking};
 
