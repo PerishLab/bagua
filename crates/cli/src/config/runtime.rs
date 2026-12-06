@@ -149,6 +149,33 @@ pub(super) fn strip(path: PathBuf) -> PathBuf {
 }
 
 impl Loaded {
+    pub fn apply(&self, args: &mut Options) {
+        self.socket(args);
+        super::launch::apply(args, &self.config.program);
+    }
+
+    pub fn locus(&self) -> Option<&serde_json::Value> {
+        self.config.locus.as_ref()
+    }
+
+    pub fn clipboard(&self) -> client::Clipboard {
+        client::Clipboard::new(&self.config.clipboard.target, self.config.clipboard.limit).unwrap()
+    }
+
+    pub(crate) fn browser(&self) -> bool {
+        self.browser
+    }
+
+    pub(super) fn desktop(&mut self, get: &dyn Fn(&str) -> Option<OsString>) {
+        let present = |name| get(name).is_some_and(|value| !value.is_empty());
+        let isolated = ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "CI"]
+            .into_iter()
+            .any(present);
+        self.browser = !isolated
+            && (cfg!(target_os = "windows")
+                || ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(present));
+    }
+
     pub(super) fn socket(&self, args: &mut Options) {
         if args.socket.is_some() || matches!(args.selected(), Action::Capabilities) {
             return;

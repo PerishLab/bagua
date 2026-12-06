@@ -30,6 +30,7 @@ pub enum Gesture {
     History(i32),
     Live,
     Mount,
+    Links,
     Ignore,
 }
 

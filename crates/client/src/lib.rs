@@ -4,6 +4,7 @@ pub use select::Copy;
 mod draw;
 mod keyboard;
 mod keys;
+mod links;
 mod mouse;
 pub use app::preferences::{Clipboard, Decor, Header, Layout, Line, Mouse, Status};
 pub use keyboard::Keyboard;

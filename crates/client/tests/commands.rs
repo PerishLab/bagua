@@ -22,6 +22,10 @@ fn prefix() {
         keys.translate(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE), true),
         Ok(client::Gesture::Reload)
     );
+    assert_eq!(
+        keys.translate(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE), true),
+        Ok(client::Gesture::Links)
+    );
     assert!(client::Keys::new('i').is_err());
 }
 

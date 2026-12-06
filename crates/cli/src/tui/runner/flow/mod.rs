@@ -65,6 +65,9 @@ impl Runner {
     }
 
     pub(super) fn event(&mut self, event: Event) -> Result<(), Error> {
+        if self.app.picking() && self.picker(&event) {
+            return Ok(());
+        }
         if self.app.reading().is_some() {
             match event {
                 Event::Key(key) if key.kind == crossterm::event::KeyEventKind::Release => {

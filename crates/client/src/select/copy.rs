@@ -28,6 +28,15 @@ impl Copies {
 }
 
 impl App {
+    pub(crate) fn store(&mut self, text: String) -> Result<(), Failure> {
+        if text.len() > self.copying.limit {
+            return Err(Failure::Capacity);
+        }
+        self.copies.push(&text, self.copying.outer)?;
+        self.clipboard = text;
+        Ok(())
+    }
+
     pub fn copying(&self) -> Option<&Copy> {
         self.copies.queue.front()
     }

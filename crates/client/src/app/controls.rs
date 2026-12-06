@@ -12,7 +12,7 @@ impl App {
                 return Ok(Vec::new());
             }
             Gesture::Help => {
-                self.status("Prefix: d detach v/h split n window Tab pane w window a acquire t transfer f fixed u auto x close ! session [ select c copy p paste r reload PgUp/PgDn history End live; Shift-drag select");
+                self.status("Prefix: d detach v/h split n window Tab pane w window a acquire t transfer f fixed u auto x close ! session [ select c copy p paste l links r reload PgUp/PgDn history End live; Shift-drag select");
                 return Ok(Vec::new());
             }
             Gesture::Reload => return Err(Failure::Unavailable),
@@ -23,6 +23,10 @@ impl App {
             }
             Gesture::Mount => {
                 self.browse(self.focus().ok_or(Failure::Target)?, None);
+                return Ok(Vec::new());
+            }
+            Gesture::Links => {
+                self.links()?;
                 return Ok(Vec::new());
             }
             Gesture::Live => {

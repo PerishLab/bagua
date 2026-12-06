@@ -19,6 +19,9 @@ impl App {
     }
 
     pub fn recovering(&mut self, value: bool) {
+        if value {
+            self.unlink();
+        }
         if self.recovering != value {
             self.recovering = value;
             self.dirty = true;
@@ -33,6 +36,9 @@ impl App {
     }
 
     pub fn reconnecting(&mut self, value: bool) {
+        if value {
+            self.unlink();
+        }
         if self.reconnecting != value {
             self.reconnecting = value;
             self.dirty = true;
@@ -40,6 +46,7 @@ impl App {
     }
 
     pub fn reset(&mut self, actor: workspace::Id, session: workspace::Id) {
+        self.unlink();
         self.instance(None);
         self.actor = actor;
         self.session = session;

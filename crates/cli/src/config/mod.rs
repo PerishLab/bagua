@@ -41,6 +41,7 @@ pub(crate) struct Loaded {
     delay: Duration,
     environment: Option<PathBuf>,
     runtime: Option<PathBuf>,
+    browser: bool,
     #[cfg(any(
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "windows", target_arch = "x86_64")
@@ -93,6 +94,7 @@ pub(crate) fn load(
     get: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Loaded, Error> {
     let mut loaded = discover(args, get)?;
+    loaded.desktop(get);
     let pinned = loaded.explicit && loaded.config.host.socket.is_some();
     if !matches!(args.selected(), crate::options::Action::Capabilities)
         && args.socket.is_none()
@@ -182,6 +184,7 @@ impl Loaded {
             delay,
             environment: None,
             runtime: None,
+            browser: false,
             #[cfg(any(
                 all(target_os = "linux", target_arch = "x86_64"),
                 all(target_os = "windows", target_arch = "x86_64")
@@ -193,15 +196,6 @@ impl Loaded {
             ))]
             notes: std::sync::Arc::default(),
         })
-    }
-
-    pub fn apply(&self, args: &mut Options) {
-        self.socket(args);
-        launch::apply(args, &self.config.program);
-    }
-
-    pub fn locus(&self) -> Option<&serde_json::Value> {
-        self.config.locus.as_ref()
     }
 
     pub fn keys(&self) -> &client::Keys {
@@ -229,10 +223,6 @@ impl Loaded {
         }
     }
 
-    pub fn clipboard(&self) -> client::Clipboard {
-        client::Clipboard::new(&self.config.clipboard.target, self.config.clipboard.limit).unwrap()
-    }
-
     pub fn workspace(&self) -> &bagua::config::Workspace {
         &self.config.workspace
     }
@@ -256,6 +246,7 @@ impl Loaded {
         let mut next = Self::read(self.path.clone(), true)?;
         next.environment = self.environment.clone();
         next.runtime = self.runtime.clone();
+        next.browser = self.browser;
         #[cfg(any(
             all(target_os = "linux", target_arch = "x86_64"),
             all(target_os = "windows", target_arch = "x86_64")

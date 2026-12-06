@@ -12,12 +12,22 @@ fn mapping() {
     let prefix = BTreeMap::from([
         ("v".into(), "pass".into()),
         ("s".into(), "split-rows".into()),
+        ("b".into(), "links".into()),
     ]);
     let direct = BTreeMap::from([
         ("Alt-q".into(), "detach".into()),
         ("Alt-1".into(), "pass".into()),
+        ("Alt-l".into(), "links".into()),
     ]);
     let keys = Keys::new('q').unwrap().bind(&prefix, &direct).unwrap();
+    assert_eq!(
+        keys.translate(event('b', KeyModifiers::NONE), true),
+        Ok(Gesture::Links)
+    );
+    assert_eq!(
+        keys.translate(event('l', KeyModifiers::ALT), false),
+        Ok(Gesture::Links)
+    );
     assert_eq!(
         keys.translate(event('q', KeyModifiers::ALT), false)
             .unwrap(),
