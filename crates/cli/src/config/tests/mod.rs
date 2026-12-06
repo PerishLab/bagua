@@ -152,11 +152,21 @@ fn pointer() {
     let path = root.path().join("bagua.toml");
     fs::write(&path, "[client]\nprefix='C-q'\n").unwrap();
     let mut config = Loaded::read(Some(path.clone()), true).unwrap();
+    assert_eq!(
+        config.mouse().modifier,
+        if cfg!(windows) {
+            crossterm::event::KeyModifiers::ALT
+        } else {
+            crossterm::event::KeyModifiers::SHIFT
+        }
+    );
     for source in [
         "[client]\nprefix='C-a'\n[clipboard]\ntarget='shell'\n",
         "[clipboard]\nlimit=0\n",
         "[clipboard]\nlimit=1048577\n",
         "[mouse]\nunknown=true\n",
+        "[mouse]\nmodifier='ctrl'\n",
+        "[mouse]\nmodifier=''\n",
     ] {
         fs::write(&path, source).unwrap();
         assert!(config.reload().is_err());
@@ -164,22 +174,34 @@ fn pointer() {
         assert_eq!(config.clipboard(), client::Clipboard::default());
         assert_eq!(config.mouse(), client::Mouse::default());
     }
-    fs::write(&path, "[client]\nprefix='C-a'\n[mouse]\nenabled=false\nresize=false\ndrag_select=false\ncopy_on_release=false\n[clipboard]\ntarget='osc52'\nlimit=8192\n").unwrap();
-    config.reload().unwrap();
-    assert_eq!(config.prefix(), "C-a");
-    assert_eq!(
-        config.clipboard(),
-        client::Clipboard::new("osc52", 8192).unwrap()
-    );
-    assert_eq!(
-        config.mouse(),
-        client::Mouse {
-            enabled: false,
-            resize: false,
-            drag: false,
-            release: false
-        }
-    );
+    for (label, expected) in [
+        ("alt", crossterm::event::KeyModifiers::ALT),
+        ("shift", crossterm::event::KeyModifiers::SHIFT),
+    ] {
+        fs::write(
+            &path,
+            format!(
+                "[client]\nprefix='C-a'\n[mouse]\nenabled=false\nresize=false\ndrag_select=false\ncopy_on_release=false\nmodifier='{label}'\n[clipboard]\ntarget='osc52'\nlimit=8192\n"
+            ),
+        )
+        .unwrap();
+        config.reload().unwrap();
+        assert_eq!(config.prefix(), "C-a");
+        assert_eq!(
+            config.clipboard(),
+            client::Clipboard::new("osc52", 8192).unwrap()
+        );
+        assert_eq!(
+            config.mouse(),
+            client::Mouse {
+                enabled: false,
+                resize: false,
+                drag: false,
+                release: false,
+                modifier: expected,
+            }
+        );
+    }
 }
 #[test]
 fn decor() {

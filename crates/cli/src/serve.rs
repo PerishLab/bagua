@@ -60,7 +60,7 @@ mod ctrl {
             flags.retain(|(id, _)| *id != self.0);
             if flags.is_empty() {
                 unsafe {
-                    SetConsoleCtrlHandler(Some(handler), 0);
+                    SetConsoleCtrlHandler(Some(dispatch), 0);
                 }
             }
         }

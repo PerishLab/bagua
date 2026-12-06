@@ -56,13 +56,13 @@ fn install(app: &mut App, text: &str) {
     }
 }
 
-fn mouse(kind: MouseEventKind, x: u16, y: u16, shift: bool) -> MouseEvent {
+fn mouse(kind: MouseEventKind, x: u16, y: u16, local: bool) -> MouseEvent {
     MouseEvent {
         kind,
         column: x,
         row: y,
-        modifiers: if shift {
-            KeyModifiers::SHIFT
+        modifiers: if local {
+            client::Mouse::default().modifier
         } else {
             KeyModifiers::NONE
         },

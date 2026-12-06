@@ -39,6 +39,10 @@ fn discovery() {
     fs::write(home.path().join("bagua.toml"), "invalid = true").unwrap();
     let config = read(&run(home.path(), &["config"]));
     assert_eq!(config["client"]["prefix"], "C-g");
+    assert_eq!(
+        config["mouse"]["modifier"],
+        if cfg!(windows) { "alt" } else { "shift" }
+    );
     assert_eq!(config["loaded"], false);
     let directory = if cfg!(windows) {
         home.path().join("AppData").join("Local").join("bagua")
@@ -114,6 +118,7 @@ fn diagnosis() {
         ("[bindings.direct]\n'Ctrl-g'='detach'", "bindings"),
         ("[bindings.direct]\n'Alt-q'='unknown'", "bindings"),
         ("[bindings]\nunknown=true", "unknown field"),
+        ("[mouse]\nmodifier='ctrl'", "mouse.modifier"),
     ];
     for (text, marker) in cases {
         fs::write(&path, text).unwrap();

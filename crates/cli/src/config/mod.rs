@@ -225,6 +225,7 @@ impl Loaded {
             resize: self.config.mouse.resize,
             drag: self.config.mouse.drag,
             release: self.config.mouse.release,
+            modifier: client::Mouse::modifier(&self.config.mouse.modifier).unwrap(),
         }
     }
 
@@ -267,7 +268,7 @@ impl Loaded {
         let mut startup = next.config.clone();
         startup.client = self.config.client.clone();
         startup.bindings = self.config.bindings.clone();
-        startup.mouse = self.config.mouse;
+        startup.mouse = self.config.mouse.clone();
         startup.clipboard = self.config.clipboard.clone();
         startup.header = self.config.header.clone();
         startup.status = self.config.status.clone();

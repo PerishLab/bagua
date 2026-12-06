@@ -56,7 +56,7 @@ impl App {
         let tracked = self
             .screen(place.pane)
             .is_some_and(|screen| screen.modes.tracking != terminal::Tracking::Disabled);
-        let local = event.modifiers.contains(KeyModifiers::SHIFT)
+        let local = event.modifiers.contains(self.mouse.modifier)
             || !tracked
             || self.history(place.pane).is_some();
         if let Some(rows) = wheel(event.kind)
@@ -80,7 +80,7 @@ impl App {
                 commands.push(Command::Workspace(Operation::Focus(place.pane)));
             }
             if local || !self.controller() {
-                if self.mouse.drag || event.modifiers.contains(KeyModifiers::SHIFT) {
+                if self.mouse.drag || event.modifiers.contains(self.mouse.modifier) {
                     self.arm(place, point);
                 }
                 return Ok(commands);

@@ -1,5 +1,5 @@
 use crate::App;
-use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use protocol::{Command, Failure};
 use terminal::Point;
 use workspace::{Divider, Id, Operation, Placement, Ratio, Rect};
@@ -103,7 +103,7 @@ impl App {
 
     pub(super) fn divider(&mut self, event: MouseEvent, point: Point) -> Result<bool, Failure> {
         if event.kind != MouseEventKind::Down(MouseButton::Left)
-            || event.modifiers.contains(KeyModifiers::SHIFT)
+            || event.modifiers.contains(self.mouse.modifier)
             || !self.mouse.resize
         {
             return Ok(false);
