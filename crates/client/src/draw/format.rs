@@ -173,6 +173,9 @@ impl App {
             };
             values.push(tag.into());
         }
+        if self.isolated {
+            values.push("[session-0]".into());
+        }
         values.join(" | ")
     }
 }

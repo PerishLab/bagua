@@ -24,6 +24,7 @@ struct Greeting {
     instance: Option<[u8; 16]>,
     witness: Option<protocol::wire::Witness>,
     upgrade: protocol::wire::Upgrade,
+    isolated: bool,
 }
 
 pub(crate) struct Session {
@@ -37,6 +38,7 @@ pub(crate) struct Session {
     pub witness: Option<protocol::wire::Witness>,
     upgrade: protocol::wire::Upgrade,
     pub drift: bool,
+    pub isolated: bool,
     pub qualified: bool,
     pub next: u64,
     json: bool,
@@ -78,6 +80,7 @@ impl Session {
                 instance,
                 witness,
                 upgrade,
+                isolated,
             } => Greeting {
                 version,
                 actor: client,
@@ -86,6 +89,7 @@ impl Session {
                 instance,
                 witness,
                 upgrade,
+                isolated,
             },
             _ => return Err(Failure::Version.into()),
         };
@@ -106,6 +110,7 @@ impl Session {
             witness: greeting.witness,
             upgrade: greeting.upgrade,
             drift: false,
+            isolated: greeting.isolated,
             qualified: false,
             next: args.request,
             json: args.json,

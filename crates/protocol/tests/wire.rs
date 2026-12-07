@@ -48,3 +48,50 @@ fn identities() {
         serde_json::from_str(r#"{"version":0,"id":1,"command":"Capabilities"}"#).unwrap();
     assert_eq!(request.check(), Err(Failure::Version));
 }
+
+#[test]
+fn greeting() {
+    let mut value = serde_json::json!({
+        "Hello": {
+            "version": protocol::VERSION,
+            "client": 1,
+            "canvas": workspace::Geometry::new(80, 24).unwrap()
+        }
+    });
+    let hello: wire::Message = serde_json::from_value(value.clone()).unwrap();
+    assert!(matches!(
+        hello,
+        wire::Message::Hello {
+            isolated: false,
+            ..
+        }
+    ));
+    value["Hello"]["isolated"] = true.into();
+    let hello: wire::Message = serde_json::from_value(value).unwrap();
+    let mut decoder = Decoder::new(wire::FRAME);
+    decoder
+        .push(&wire::encode(&hello, wire::FRAME).unwrap())
+        .unwrap();
+    assert!(matches!(
+        decoder.take().unwrap(),
+        Some(wire::Message::Hello { isolated: true, .. })
+    ));
+}
+
+#[test]
+fn diagnostics() {
+    let instance = [0u8; 16];
+    let mut value = serde_json::json!({
+        "instance": instance, "clients": 1, "sessions": 2, "panes": 3, "draining": false
+    });
+    let mut state: wire::Diagnostics = serde_json::from_value(value.clone()).unwrap();
+    assert!(!state.isolated);
+    state.isolated = true;
+    let encoded = serde_json::to_vec(&state).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<wire::Diagnostics>(&encoded).unwrap(),
+        state
+    );
+    value["unexpected"] = true.into();
+    assert!(serde_json::from_value::<wire::Diagnostics>(value).is_err());
+}

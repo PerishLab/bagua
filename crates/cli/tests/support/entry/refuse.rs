@@ -48,6 +48,7 @@ fn image() {
         instance: None,
         witness: None,
         upgrade: protocol::wire::Upgrade::default(),
+        isolated: false,
     };
     let task = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();

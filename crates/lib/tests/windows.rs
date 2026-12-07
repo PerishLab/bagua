@@ -1,7 +1,10 @@
 #![cfg(all(target_os = "windows", target_arch = "x86_64"))]
 
 use bagua::ipc::{Connection, Service, private, secure};
-use protocol::{Command, Failure, Input, Request, wire::Message};
+use protocol::{
+    Command, Failure, Input, Request,
+    wire::{Decoder, FRAME, Message},
+};
 use std::{
     fs, io,
     sync::{
@@ -26,6 +29,30 @@ fn directory() -> tempfile::TempDir {
 fn defaults() {
     let config = bagua::config::Config::default();
     assert_eq!(config.workspace.cwd, "launch");
+}
+
+#[test]
+fn isolated() {
+    let mut host = bagua::Host::new().isolated(true);
+    let actor = host.connect().unwrap();
+    host.submit(actor, Request::new(Command::Status)).unwrap();
+    let mut decoder = Decoder::new(FRAME);
+    let mut messages = Vec::new();
+    while let Some(bytes) = host.output(actor) {
+        let count = bytes.len();
+        decoder.push(bytes).unwrap();
+        host.consume(actor, count);
+        while let Some(message) = decoder.take::<Message>().unwrap() {
+            messages.push(message);
+        }
+    }
+    assert!(matches!(
+        messages.first(),
+        Some(Message::Hello { isolated: true, .. })
+    ));
+    assert!(messages.iter().any(|message| matches!(
+        message, Message::Status { request: 1, state } if state.isolated
+    )));
 }
 
 #[test]

@@ -38,6 +38,7 @@ fn peer(listener: UnixListener) {
             instance: None,
             witness: None,
             upgrade: protocol::wire::Upgrade::default(),
+            isolated: false,
         };
         stream
             .write_all(&protocol::wire::encode(&hello, protocol::wire::FRAME).unwrap())

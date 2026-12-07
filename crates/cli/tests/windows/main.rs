@@ -146,6 +146,36 @@ fn serve() {
 }
 
 #[test]
+fn scheduled() {
+    let home = tempfile::Builder::new()
+        .prefix("bagua & ")
+        .tempdir()
+        .unwrap();
+    bagua::ipc::secure(home.path()).unwrap();
+    let path = home.path().join("host.sock");
+    let output = upgrade::scheduled(&path);
+    let greetings = output
+        .status
+        .success()
+        .then(|| (upgrade::greeting(&path), upgrade::greeting(&path)));
+    peer::shutdown(&path);
+    assert!(!path.exists());
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(matches!(
+        greetings,
+        Some((
+            Message::Hello { identity: Some(_), isolated: false, instance: Some(first), .. },
+            Message::Hello { identity: Some(_), isolated: false, instance: Some(second), .. },
+        )) if first == second
+    ));
+}
+
+#[test]
 fn unknown() {
     let dir = peer::directory();
     let path = dir.path().join("host.sock");

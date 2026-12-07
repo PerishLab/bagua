@@ -139,6 +139,7 @@ impl Host {
             sessions: self.world.snapshot().sessions().count() as u32,
             panes: self.panes.len() as u32,
             draining: self.draining,
+            isolated: self.isolated,
         };
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(actor, Message::Status { request, state })?;

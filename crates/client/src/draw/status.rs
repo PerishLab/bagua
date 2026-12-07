@@ -50,6 +50,9 @@ impl App {
             };
             x = row.label(x..end, tag, style);
         }
+        if self.isolated {
+            x = row.label(x..end, " | [session-0]", style);
+        }
         for component in &status.components {
             match component {
                 Component::Session => {

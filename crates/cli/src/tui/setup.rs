@@ -99,6 +99,7 @@ pub(super) fn prepare(
     let mut app = client::App::new(rpc.actor, session, viewport);
     app.instance(rpc.instance);
     app.drift(rpc.drift);
+    app.isolated(rpc.isolated);
     app.qualified(rpc.qualified);
     app.catalog(snapshot)?;
     rpc.call(

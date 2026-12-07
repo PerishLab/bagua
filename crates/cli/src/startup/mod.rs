@@ -2,6 +2,8 @@ mod directory;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod frontend;
 pub(crate) mod upgrade;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod windows;
 
 use crate::{
     config::Loaded,
@@ -53,8 +55,7 @@ pub(crate) fn connect(path: &Path, args: &Options, config: &Loaded) -> Result<Se
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    start(&path, config, invocation)?;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = start(&path, config, invocation)?;
     loop {
         match Connection::connect(&path) {
             Ok(connection) => return adopt(connection, args, invocation),
@@ -104,7 +105,11 @@ fn adopt(
 }
 
 #[locus::trace(with = crate::observation::view(), frame = context)]
-pub(crate) fn start(path: &Path, config: &Loaded, invocation: &Invocation) -> Result<(), Error> {
+pub(crate) fn start(
+    path: &Path,
+    config: &Loaded,
+    invocation: &Invocation,
+) -> Result<Instant, Error> {
     let mut command = Command::new(&invocation.executable);
     invocation.environment.apply(&mut command);
     if let Some(source) = config.source() {
@@ -116,7 +121,14 @@ pub(crate) fn start(path: &Path, config: &Loaded, invocation: &Invocation) -> Re
         .arg("--socket")
         .arg(path)
         .args(["serve", "--orphan"]);
-    configure(&mut command, path);
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if let Some(deadline) = windows::activate(&command, path)? {
+        return Ok(deadline);
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    windows::configure(&mut command, path);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    command.current_dir("/");
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -139,25 +151,7 @@ pub(crate) fn start(path: &Path, config: &Loaded, invocation: &Invocation) -> Re
             .spawn(move || child.wait())
             .map_err(|_| Error::endpoint("host was spawned but wait observation failed; startup outcome is unknown; inspect the endpoint before another attempt"))?,
     );
-    Ok(())
-}
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn configure(command: &mut Command, path: &Path) {
-    let _ = path.as_os_str();
-    command.current_dir("/");
-}
-
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-fn configure(command: &mut Command, path: &Path) {
-    use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::{
-        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS,
-    };
-    let cwd = path.parent().unwrap_or_else(|| Path::new("."));
-    command.current_dir(cwd).creation_flags(
-        CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
-    );
+    Ok(Instant::now() + Duration::from_secs(5))
 }
 
 pub(crate) fn location(path: &Path, managed: bool, create: bool) -> Result<PathBuf, Error> {

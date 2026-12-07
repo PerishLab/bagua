@@ -93,6 +93,7 @@ impl Entry<'_, '_> {
                 terminal::Extent::new(viewport.columns(), viewport.rows()).unwrap(),
             );
             app.drift(self.rpc.drift);
+            app.isolated(self.rpc.isolated);
             app.qualified(self.rpc.qualified);
             app.catalog(snapshot.clone())?;
             app.decorate(self.config.decor().clone());

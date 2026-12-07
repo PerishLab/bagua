@@ -2,6 +2,13 @@ use super::App;
 use std::time::Duration;
 
 impl App {
+    pub fn isolated(&mut self, value: bool) {
+        if self.isolated != value {
+            self.isolated = value;
+            self.dirty = true;
+        }
+    }
+
     pub fn status(&mut self, value: impl Into<String>) {
         self.notice = value
             .into()
@@ -61,6 +68,7 @@ impl App {
         self.recovering = false;
         self.done = false;
         self.drift = false;
+        self.isolated = false;
         self.qualified = false;
         self.dirty = true;
     }
