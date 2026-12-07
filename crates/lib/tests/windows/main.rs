@@ -1,5 +1,7 @@
 #![cfg(all(target_os = "windows", target_arch = "x86_64"))]
 
+mod restricted;
+
 use bagua::ipc::{Connection, Service, private, secure};
 use protocol::{
     Command, Failure, Input, Request,
@@ -8,12 +10,15 @@ use protocol::{
 use std::{
     fs, io,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 use workspace::{Id, Operation};
+
+static SERIAL: Mutex<()> = Mutex::new(());
 
 fn id(value: u64) -> Id {
     Id::new(value).unwrap()
@@ -57,13 +62,12 @@ fn isolated() {
 
 #[test]
 fn connection() {
+    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let directory = directory();
     let path = directory.path().join("host.sock");
-    let mut service = Service::bind(&path).unwrap();
+    let service = Service::bind(&path).unwrap();
     assert!(path.exists());
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
-    let task = std::thread::spawn(move || service.run(&flag).unwrap());
+    let running = Running::start(service);
     let mut peer = Connection::connect(&path).unwrap();
     assert!(matches!(
         peer.receive().unwrap(),
@@ -98,13 +102,13 @@ fn connection() {
     next.send(&Request::new(Command::Workspace(Operation::Read)))
         .unwrap();
     assert!(matches!(next.receive().unwrap(), Message::Reply(reply) if reply.result.is_ok()));
-    stop.store(true, Ordering::Relaxed);
-    task.join().unwrap();
+    drop(running);
     assert!(!path.exists());
 }
 
 #[test]
 fn occupied() {
+    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let directory = directory();
     let path = directory.path().join("occupied");
     fs::write(&path, b"peer data").unwrap();
@@ -116,6 +120,7 @@ fn occupied() {
 
 #[test]
 fn namespace() {
+    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let open = tempfile::tempdir().unwrap();
     assert!(!private(open.path()).unwrap());
     assert!(Service::bind(&open.path().join("host.sock")).is_err());
@@ -128,12 +133,10 @@ fn namespace() {
 
 #[test]
 fn channel() {
+    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let directory = directory();
     let path = directory.path().join("channel.sock");
-    let mut service = Service::bind(&path).unwrap();
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
-    let task = std::thread::spawn(move || service.run(&flag).unwrap());
+    let _running = Running::start(Service::bind(&path).unwrap());
     let mut client = Connection::connect(&path).unwrap();
     client.receive().unwrap();
     let mut channel = client.channel().unwrap();
@@ -162,6 +165,37 @@ fn channel() {
         channel.send(&big).unwrap_err().kind(),
         io::ErrorKind::WouldBlock
     );
-    stop.store(true, Ordering::Relaxed);
-    task.join().unwrap();
+}
+
+#[test]
+fn restricted() {
+    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    restricted::exercise();
+}
+
+struct Running {
+    stop: Arc<AtomicBool>,
+    task: Option<JoinHandle<io::Result<()>>>,
+}
+
+impl Running {
+    fn start(mut service: Service) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let task = thread::spawn(move || service.run(&flag));
+        Self {
+            stop,
+            task: Some(task),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let result = self.task.take().unwrap().join();
+        if !thread::panicking() {
+            result.unwrap().unwrap();
+        }
+    }
 }

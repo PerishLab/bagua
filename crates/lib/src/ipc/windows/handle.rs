@@ -10,8 +10,8 @@ use windows_sys::Win32::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
             SDDL_REVISION_1,
         },
-        GetSecurityDescriptorDacl, GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-        TOKEN_QUERY, TOKEN_USER, TokenUser,
+        GetSecurityDescriptorDacl, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID,
+        SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
@@ -86,7 +86,7 @@ unsafe impl Sync for Security {}
 
 impl Security {
     pub fn private() -> io::Result<Self> {
-        let (_, sid) = user(unsafe { GetCurrentProcess() })?;
+        let sid = user(unsafe { GetCurrentProcess() })?.name()?;
         let sddl = format!("D:P(A;;GA;;;{sid})\0");
         let wide: Vec<u16> = sddl.encode_utf16().collect();
         let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
@@ -134,42 +134,59 @@ pub(super) fn code() -> u32 {
     io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32
 }
 
-pub(super) fn user(process: HANDLE) -> io::Result<(Vec<u8>, String)> {
+pub(super) fn token(process: HANDLE, access: u32) -> io::Result<Handle> {
     let mut raw = ptr::null_mut();
-    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut raw) } == 0 {
+    if unsafe { OpenProcessToken(process, access, &mut raw) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    let token = Handle::new(raw)?;
-    let mut needed = 0u32;
-    let first =
-        unsafe { GetTokenInformation(token.raw(), TokenUser, ptr::null_mut(), 0, &mut needed) };
-    if first == 0 && code() != ERROR_INSUFFICIENT_BUFFER {
-        return Err(io::Error::last_os_error());
+    Handle::new(raw)
+}
+
+pub(super) fn user(process: HANDLE) -> io::Result<Identity> {
+    Identity::query(&token(process, TOKEN_QUERY)?)
+}
+
+pub(super) struct Identity(Vec<usize>);
+
+impl Identity {
+    pub fn query(token: &Handle) -> io::Result<Self> {
+        let mut needed = 0u32;
+        let first =
+            unsafe { GetTokenInformation(token.raw(), TokenUser, ptr::null_mut(), 0, &mut needed) };
+        if first == 0 && code() != ERROR_INSUFFICIENT_BUFFER {
+            return Err(io::Error::last_os_error());
+        }
+        let mut buffer = vec![0usize; (needed as usize).div_ceil(size_of::<usize>())];
+        let ok = unsafe {
+            GetTokenInformation(
+                token.raw(),
+                TokenUser,
+                buffer.as_mut_ptr().cast(),
+                needed,
+                &mut needed,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(buffer))
     }
-    let mut buffer = vec![0u8; needed as usize];
-    let ok = unsafe {
-        GetTokenInformation(
-            token.raw(),
-            TokenUser,
-            buffer.as_mut_ptr().cast(),
-            needed,
-            &mut needed,
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
+
+    pub fn raw(&self) -> PSID {
+        unsafe { (*self.0.as_ptr().cast::<TOKEN_USER>()).User.Sid }
     }
-    let sid = unsafe { (*(buffer.as_ptr().cast::<TOKEN_USER>())).User.Sid };
-    let mut text = ptr::null_mut();
-    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 || text.is_null() {
-        return Err(io::Error::last_os_error());
+
+    pub fn name(&self) -> io::Result<String> {
+        let mut text = ptr::null_mut();
+        if unsafe { ConvertSidToStringSidW(self.raw(), &mut text) } == 0 || text.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let _guard = Local(text.cast());
+        let mut length = 0;
+        while unsafe { *text.add(length) } != 0 {
+            length += 1;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(text, length) };
+        String::from_utf16(slice).map_err(|_| io::Error::other("invalid user SID"))
     }
-    let _guard = Local(text.cast());
-    let mut length = 0;
-    while unsafe { *text.add(length) } != 0 {
-        length += 1;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(text, length) };
-    let string = String::from_utf16(slice).map_err(|_| io::Error::other("invalid user SID"))?;
-    Ok((buffer, string))
 }
