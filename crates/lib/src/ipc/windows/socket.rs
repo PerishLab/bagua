@@ -1,6 +1,6 @@
 use super::{
     handle::{Handle, Security, code},
-    security::{canonical, peer, pipe, private, wide},
+    security::{canonical, client, expose, peer, pipe, private, wide},
 };
 use std::{io, mem::zeroed, path::Path, ptr};
 use windows_sys::Win32::{
@@ -80,6 +80,7 @@ impl Socket {
     pub fn bind(path: &Path) -> io::Result<Self> {
         namespace(path)?;
         let mut security = Security::private()?;
+        expose()?;
         let name = pipe(path)?;
         let listener = listen(&name, &mut security, true)?;
         let pending = Pending::new()?;
@@ -104,14 +105,15 @@ impl Socket {
         let next = listen(&self.name, &mut self.security, false)?;
         let accepted = std::mem::replace(&mut self.listener, next);
         self.arm()?;
-        let mut pid = 0u32;
-        if unsafe { GetNamedPipeClientProcessId(accepted.raw(), &mut pid) } == 0 {
-            return Ok(None);
+        match client(accepted.raw()) {
+            Ok(true) => Ok(Some(accepted)),
+            Ok(false) => Ok(None),
+            Err(_) => {
+                let mut process = 0;
+                let found = unsafe { GetNamedPipeClientProcessId(accepted.raw(), &mut process) };
+                Ok((found != 0 && peer(process).is_ok()).then_some(accepted))
+            }
         }
-        if peer(pid).is_err() {
-            return Ok(None);
-        }
-        Ok(Some(accepted))
     }
 
     pub fn ready(&self) -> bool {

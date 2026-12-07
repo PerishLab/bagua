@@ -1,4 +1,4 @@
-use super::handle::{Handle, Local, Security, user};
+use super::handle::{Handle, Identity, Local, Security, token, user};
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsStr,
@@ -9,15 +9,27 @@ use std::{
     ptr,
 };
 use windows_sys::Win32::{
-    Foundation::ERROR_SUCCESS,
+    Foundation::{ERROR_SUCCESS, HANDLE},
     Security::{
         ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
-        Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW},
+        Authorization::{
+            EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, GetSecurityInfo,
+            SE_FILE_OBJECT, SE_KERNEL_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW,
+            SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
+        },
         Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
-        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, OWNER_SECURITY_INFORMATION,
-        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_USER,
+        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, NO_INHERITANCE,
+        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        PSID, RevertToSelf, TOKEN_QUERY,
     },
-    System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    Storage::FileSystem::{READ_CONTROL, WRITE_DAC},
+    System::{
+        Pipes::ImpersonateNamedPipeClient,
+        Threading::{
+            GetCurrentProcess, GetCurrentThread, OpenProcess, OpenThreadToken,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        },
+    },
 };
 
 const ALLOWED: u8 = 0;
@@ -63,8 +75,7 @@ pub(super) fn canonical(directory: &Path) -> io::Result<bool> {
 pub fn secure(directory: &Path) -> io::Result<()> {
     let security = Security::private()?;
     let dacl = security.dacl()?;
-    let (token, _) = user(unsafe { GetCurrentProcess() })?;
-    let current = unsafe { (*(token.as_ptr().cast::<TOKEN_USER>())).User.Sid };
+    let current = user(unsafe { GetCurrentProcess() })?;
     let mut target = wide(directory.as_os_str());
     let flags = OWNER_SECURITY_INFORMATION
         | DACL_SECURITY_INFORMATION
@@ -74,7 +85,7 @@ pub fn secure(directory: &Path) -> io::Result<()> {
             target.as_mut_ptr(),
             SE_FILE_OBJECT,
             flags,
-            current,
+            current.raw(),
             ptr::null_mut(),
             dacl,
             ptr::null_mut(),
@@ -94,8 +105,8 @@ pub fn private(directory: &Path) -> io::Result<bool> {
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Ok(false);
     }
-    let (token, _) = user(unsafe { GetCurrentProcess() })?;
-    let current = unsafe { (*(token.as_ptr().cast::<TOKEN_USER>())).User.Sid };
+    let identity = user(unsafe { GetCurrentProcess() })?;
+    let current = identity.raw();
     let target = wide(directory.as_os_str());
     let mut owner: PSID = ptr::null_mut();
     let mut dacl: *mut ACL = ptr::null_mut();
@@ -122,13 +133,106 @@ pub fn private(directory: &Path) -> io::Result<bool> {
     exclusive(dacl, current)
 }
 
-pub(super) fn peer(pid: u32) -> io::Result<()> {
-    let process = Handle::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })?;
-    let (other, _) = user(process.raw())?;
-    let (mine, _) = user(unsafe { GetCurrentProcess() })?;
-    let left = unsafe { (*(other.as_ptr().cast::<TOKEN_USER>())).User.Sid };
-    let right = unsafe { (*(mine.as_ptr().cast::<TOKEN_USER>())).User.Sid };
-    if unsafe { EqualSid(left, right) } == 0 {
+pub(super) fn expose() -> io::Result<()> {
+    let process = unsafe { GetCurrentProcess() };
+    let current = user(process)?;
+    let primary = token(process, READ_CONTROL | WRITE_DAC)?;
+    grant(process, current.raw(), PROCESS_QUERY_LIMITED_INFORMATION)?;
+    grant(primary.raw(), current.raw(), TOKEN_QUERY)
+}
+
+fn grant(object: HANDLE, owner: PSID, access: u32) -> io::Result<()> {
+    let mut existing = ptr::null_mut();
+    let mut descriptor = ptr::null_mut();
+    let status = unsafe {
+        GetSecurityInfo(
+            object,
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut existing,
+            ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    check(status)?;
+    let _guard = Local(descriptor);
+    if existing.is_null() {
+        return Ok(());
+    }
+    let entry = EXPLICIT_ACCESS_W {
+        grfAccessPermissions: access,
+        grfAccessMode: GRANT_ACCESS,
+        grfInheritance: NO_INHERITANCE,
+        Trustee: TRUSTEE_W {
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_USER,
+            ptstrName: owner.cast(),
+            ..TRUSTEE_W::default()
+        },
+    };
+    let mut merged = ptr::null_mut();
+    check(unsafe { SetEntriesInAclW(1, &entry, existing, &mut merged) })?;
+    let _merged = Local(merged.cast());
+    kernel(object, merged)
+}
+
+fn kernel(object: HANDLE, dacl: *mut ACL) -> io::Result<()> {
+    let status = unsafe {
+        SetSecurityInfo(
+            object,
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            dacl,
+            ptr::null_mut(),
+        )
+    };
+    check(status)
+}
+
+fn check(status: u32) -> io::Result<()> {
+    if status == ERROR_SUCCESS {
+        return Ok(());
+    }
+    Err(io::Error::from_raw_os_error(status as i32))
+}
+
+struct Revert;
+
+impl Drop for Revert {
+    fn drop(&mut self) {
+        if unsafe { RevertToSelf() } == 0 {
+            std::process::abort();
+        }
+    }
+}
+
+pub(super) fn client(pipe: HANDLE) -> io::Result<bool> {
+    if unsafe { ImpersonateNamedPipeClient(pipe) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let guard = Revert;
+    let mut raw = ptr::null_mut();
+    if unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut raw) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let token = Handle::new(raw)?;
+    drop(guard);
+    same(&Identity::query(&token)?)
+}
+
+fn same(other: &Identity) -> io::Result<bool> {
+    let current = user(unsafe { GetCurrentProcess() })?;
+    Ok(unsafe { EqualSid(other.raw(), current.raw()) } != 0)
+}
+
+pub(super) fn peer(process: u32) -> io::Result<()> {
+    let handle =
+        Handle::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process) })?;
+    if !same(&user(handle.raw())?)? {
         return Err(io::Error::other("socket peer belongs to another user"));
     }
     Ok(())
@@ -146,7 +250,7 @@ pub(super) fn pipe(path: &Path) -> io::Result<Vec<u16>> {
         .to_str()
         .ok_or_else(|| io::Error::other("socket path must be UTF-8"))?
         .to_lowercase();
-    let (_, sid) = user(unsafe { GetCurrentProcess() })?;
+    let sid = user(unsafe { GetCurrentProcess() })?.name()?;
     let mut hasher = Sha256::new();
     hasher.update(sid.as_bytes());
     hasher.update([0]);
