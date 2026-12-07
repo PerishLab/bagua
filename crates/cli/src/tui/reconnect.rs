@@ -18,6 +18,7 @@ pub(super) struct Rejoined {
     pub snapshot: workspace::Snapshot,
     pub next: u64,
     pub drift: bool,
+    pub isolated: bool,
     pub qualified: bool,
 }
 
@@ -165,6 +166,7 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
     let next = rpc.next;
     Ok(Some(Rejoined {
         instance: rpc.instance,
+        isolated: rpc.isolated,
         channel: rpc.channel()?,
         actor,
         session,

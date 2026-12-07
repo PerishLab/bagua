@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA: u64 = 0x6261_6775_615f_000b;
+pub const SCHEMA: u64 = 0x6261_6775_615f_000c;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,4 +63,6 @@ pub struct Diagnostics {
     pub sessions: u32,
     pub panes: u32,
     pub draining: bool,
+    #[serde(default)]
+    pub isolated: bool,
 }

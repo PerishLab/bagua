@@ -75,6 +75,8 @@ pub enum Message {
         witness: Option<Witness>,
         #[serde(default)]
         upgrade: Upgrade,
+        #[serde(default)]
+        isolated: bool,
         client: Id,
         canvas: workspace::Geometry,
     },

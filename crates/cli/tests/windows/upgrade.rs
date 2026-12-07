@@ -3,7 +3,8 @@ use bagua::ipc::Connection;
 use protocol::wire::Message;
 use pty::Size;
 use std::{
-    process::Command as Exec,
+    path::Path,
+    process::{Command as Exec, Output},
     time::{Duration, Instant},
 };
 
@@ -64,7 +65,14 @@ fn upgrade() {
     peer::shutdown(&socket);
 }
 
-fn instance(socket: &std::path::Path) -> Option<[u8; 16]> {
+fn instance(socket: &Path) -> Option<[u8; 16]> {
+    match greeting(socket) {
+        Message::Hello { instance, .. } => instance,
+        other => panic!("unexpected greeting: {other:?}"),
+    }
+}
+
+pub(super) fn greeting(socket: &Path) -> Message {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut conn = loop {
         match Connection::connect(socket) {
@@ -75,8 +83,93 @@ fn instance(socket: &std::path::Path) -> Option<[u8; 16]> {
             }
         }
     };
-    match conn.receive().unwrap() {
-        Message::Hello { instance, .. } => instance,
-        other => panic!("unexpected greeting: {other:?}"),
-    }
+    conn.bounded(Duration::from_secs(2)).unwrap();
+    conn.receive().unwrap()
+}
+
+pub(super) fn scheduled(socket: &Path) -> Output {
+    let shell = peer::windows().join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let report = socket.with_extension("report");
+    let stderr = socket.with_extension("stderr");
+    let report = literal(report.to_str().unwrap());
+    let stderr = literal(stderr.to_str().unwrap());
+    let socket = socket.to_str().unwrap();
+    let arguments = format!("--no-config --socket \"{socket}\" enter work");
+    let command = format!(
+        r#"
+$ErrorActionPreference = 'Stop'
+if ((Get-Process -Id $PID).SessionId -ne 0) {{ exit 13 }}
+$child = $null
+try {{
+    $child = Start-Process -FilePath {} -ArgumentList {} -PassThru -WindowStyle Hidden -RedirectStandardError {stderr}
+    $null = $child.Handle
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {{
+        if (Test-Path -LiteralPath {}) {{ exit 0 }}
+        Start-Sleep -Milliseconds 100
+    }} until ($clock.Elapsed.TotalSeconds -ge 25)
+    exit 15
+}} catch {{
+    Add-Content -LiteralPath {report} -Value $_.ToString()
+    exit 16
+}} finally {{
+    if ($null -ne $child) {{
+        if ($child.HasExited) {{
+            $child.WaitForExit()
+            $code = $child.ExitCode
+            if ($null -eq $code) {{ $code = 'unavailable' }}
+            Add-Content -LiteralPath {report} -Value "bagua enter exited with code $code"
+        }} else {{
+            Stop-Process -Id $child.Id -ErrorAction SilentlyContinue
+        }}
+    }}
+}}
+"#,
+        literal(env!("CARGO_BIN_EXE_bagua")),
+        literal(&arguments),
+        literal(socket),
+    );
+    let script = format!(
+        r#"
+$ErrorActionPreference = 'Stop'
+$name = 'BaguaTest-' + [Guid]::NewGuid()
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes({}))
+$action = New-ScheduledTaskAction -Execute {} -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
+Register-ScheduledTask -TaskName $name -Action $action -Principal $principal | Out-Null
+try {{
+    $before = (Get-ScheduledTaskInfo -TaskName $name).LastRunTime
+    Start-ScheduledTask -TaskName $name
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {{
+        Start-Sleep -Milliseconds 125
+        $info = Get-ScheduledTaskInfo -TaskName $name
+        $state = (Get-ScheduledTask -TaskName $name).State
+        if ($clock.Elapsed.TotalSeconds -ge 40) {{
+            Stop-ScheduledTask -TaskName $name
+            throw 'Session 0 test launcher timed out'
+        }}
+    }} until ($info.LastRunTime -ne $before -and $state -eq 'Ready')
+    foreach ($file in @({report}, {stderr})) {{
+        if (Test-Path -LiteralPath $file) {{ Get-Content -LiteralPath $file -Tail 40 }}
+    }}
+    Write-Output "Session 0 cold start returned $($info.LastTaskResult)"
+    exit $info.LastTaskResult
+}} finally {{
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false
+}}
+"#,
+        literal(&command),
+        literal(shell.to_str().unwrap()),
+    );
+    Exec::new(shell)
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(script)
+        .output()
+        .unwrap()
+}
+
+fn literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }

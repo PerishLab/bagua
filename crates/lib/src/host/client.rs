@@ -27,12 +27,7 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub fn new(
-        id: Id,
-        identity: Option<wire::Image>,
-        instance: [u8; 16],
-        witness: Option<wire::Witness>,
-    ) -> Result<Self, Failure> {
+    pub fn new(id: Id, host: &super::Host) -> Result<Self, Failure> {
         let mut client = Self {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             pid: None,
@@ -51,10 +46,11 @@ impl Client {
         };
         client.push(Message::Hello {
             version: protocol::VERSION,
-            identity,
-            instance: Some(instance),
-            witness,
+            identity: host.identity,
+            instance: Some(host.instance),
+            witness: host.witness.clone(),
             upgrade: wire::Upgrade::native(),
+            isolated: host.isolated,
             client: id,
             canvas: workspace::Geometry::new(super::COLUMNS, super::ROWS).unwrap(),
         })?;
@@ -132,4 +128,20 @@ impl Client {
             }
         }
     }
+}
+
+pub(super) fn isolated() -> Result<bool, Failure> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::{
+            RemoteDesktop::ProcessIdToSessionId, Threading::GetCurrentProcessId,
+        };
+        let mut session = 0;
+        if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0 {
+            return Err(Failure::Unavailable);
+        }
+        Ok(session == 0)
+    }
+    #[cfg(not(windows))]
+    Ok(false)
 }

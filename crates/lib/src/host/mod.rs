@@ -49,6 +49,7 @@ pub struct Host {
     scope: [u8; 16],
     instance: [u8; 16],
     witness: Option<protocol::wire::Witness>,
+    isolated: bool,
     draining: bool,
     saved: BTreeMap<Id, String>,
     history: crate::config::History,
@@ -84,7 +85,12 @@ impl Host {
         host.identity = identity;
         host.instance = scope;
         host.witness = Some(protocol::wire::Witness::current(env!("CARGO_PKG_VERSION")));
-        Ok(host)
+        Ok(host.isolated(client::isolated()?))
+    }
+
+    pub fn isolated(mut self, value: bool) -> Self {
+        self.isolated = value;
+        self
     }
 
     pub fn instanced(mut self, instance: [u8; 16]) -> Self {
@@ -203,10 +209,7 @@ impl Host {
             .filter(|next| *next < u64::MAX)
             .ok_or(Failure::Capacity)?;
         let id = Id::new(self.next).ok_or(Failure::Identity)?;
-        self.clients.insert(
-            id,
-            Client::new(id, self.identity, self.instance, self.witness.clone())?,
-        );
+        self.clients.insert(id, Client::new(id, self)?);
         self.emit(Event::Connect(id));
         Ok(id)
     }

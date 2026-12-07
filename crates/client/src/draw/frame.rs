@@ -103,6 +103,7 @@ impl Lookup for Frame<'_> {
             Field::Copy => flag(self.app.mode().contains("Copy")),
             Field::Recovery => flag(self.app.recovering),
             Field::Observer => flag(!self.app.controller()),
+            Field::Isolated => flag(self.app.isolated),
             Field::Prefix => self.app.leader.clone().unwrap_or_default(),
             Field::Waiting => flag(self.app.leader.is_some()),
             Field::Notice => self.app.notice.clone(),

@@ -7,15 +7,12 @@ use protocol::{
 };
 use std::time::Duration;
 
-const VERSION: u16 = 10;
-const SCHEMA: u64 = 0x6261_6775_615f_000a;
-
 impl Greeting {
     pub(super) fn migratable(&self) -> bool {
         matches!(
             self,
             Self {
-                version: VERSION,
+                version,
                 instance: Some(_),
                 upgrade: Upgrade {
                     restart: true,
@@ -23,12 +20,13 @@ impl Greeting {
                     manifest: true,
                 },
                 witness: Some(Witness {
-                    schema: SCHEMA,
-                    min: VERSION,
+                    schema,
+                    min,
                     ..
                 }),
                 ..
-            }
+            } if matches!((version, schema, min),
+                (10, 0x6261_6775_615f_000a, 10) | (11, 0x6261_6775_615f_000b, 11))
         )
     }
 }
@@ -65,16 +63,21 @@ mod checks {
     use super::*;
 
     #[test]
-    fn witness() {
+    fn witnesses() {
+        witness(10, 0x6261_6775_615f_000a);
+        witness(11, 0x6261_6775_615f_000b);
+    }
+
+    fn witness(version: u16, schema: u64) {
         let mut greeting = Greeting {
-            version: VERSION,
+            version,
             actor: workspace::Id::new(1).unwrap(),
             canvas: workspace::Geometry::new(80, 24).unwrap(),
             identity: None,
             instance: Some([1; 16]),
             witness: Some(Witness {
-                schema: SCHEMA,
-                min: VERSION,
+                schema,
+                min: version,
                 release: "fixture".into(),
             }),
             upgrade: Upgrade {
@@ -82,6 +85,7 @@ mod checks {
                 handoff: true,
                 manifest: true,
             },
+            isolated: false,
         };
         assert!(greeting.migratable());
         greeting.upgrade.handoff = false;
@@ -90,9 +94,15 @@ mod checks {
         greeting.upgrade.manifest = false;
         assert!(!greeting.migratable());
         greeting.upgrade.manifest = true;
+        greeting.upgrade.restart = false;
+        assert!(!greeting.migratable());
+        greeting.upgrade.restart = true;
         greeting.instance = None;
         assert!(!greeting.migratable());
         greeting.instance = Some([1; 16]);
+        greeting.witness.as_mut().unwrap().min = version - 1;
+        assert!(!greeting.migratable());
+        greeting.witness.as_mut().unwrap().min = version;
         greeting.witness.as_mut().unwrap().schema = protocol::wire::SCHEMA;
         assert!(!greeting.migratable());
     }

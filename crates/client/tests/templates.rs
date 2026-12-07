@@ -228,3 +228,35 @@ fn drift() {
         "mode hidden on narrow viewport: {text:?}"
     );
 }
+
+#[test]
+fn isolated() {
+    let (mut app, _) = setup();
+    assert!(!picture(&app).contents().contains("[session-0]"));
+    app.isolated(true);
+    assert!(picture(&app).contents().contains("[session-0]"));
+    app.decorate(Decor {
+        header: Header::format(Some("")).unwrap(),
+        status: Status::default(),
+    });
+    assert!(picture(&app).contents().contains(" | [session-0]"));
+    app.decorate(Decor {
+        header: Header::format(Some("")).unwrap(),
+        status: Status::format(
+            Some(vec![
+                Line::new("", "", "").unwrap(),
+                Line::new("host={{host.isolated}};", "", "").unwrap(),
+            ]),
+            "UTC",
+            15,
+        )
+        .unwrap(),
+    });
+    let text = picture(&app).contents();
+    assert!(text.contains("[session-0]"));
+    assert!(text.contains("host=1;"));
+    app.reset(app.actor(), app.target());
+    let text = picture(&app).contents();
+    assert!(!text.contains("[session-0]"));
+    assert!(text.contains("host=;"));
+}
