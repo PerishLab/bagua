@@ -1,13 +1,18 @@
-use std::{ffi::OsStr, io, path::Path, process::Command};
+use std::{
+    ffi::{OsStr, OsString},
+    io,
+    os::windows::ffi::OsStringExt,
+    path::{Path, PathBuf},
+    process::Command,
+    ptr::null_mut,
+};
+use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
 pub(super) fn xml(command: &Command, directory: &Path) -> io::Result<String> {
-    let image = escape(text(command.get_program())?);
+    let host = host()?;
+    let image = escape(text(host.as_os_str())?);
     let directory = escape(text(directory.as_os_str())?);
-    let arguments = command
-        .get_args()
-        .map(|value| Ok(quote(text(value)?)))
-        .collect::<io::Result<Vec<_>>>()?;
-    let arguments = escape(&arguments.join(" "));
+    let arguments = escape(&arguments(command)?);
     Ok(format!(
         r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType>
@@ -19,6 +24,43 @@ pub(super) fn xml(command: &Command, directory: &Path) -> io::Result<String> {
 <Actions Context="Author"><Exec><Command>{image}</Command><Arguments>{arguments}</Arguments>
 <WorkingDirectory>{directory}</WorkingDirectory></Exec></Actions></Task>"#
     ))
+}
+
+fn host() -> io::Result<PathBuf> {
+    let size = unsafe { GetSystemDirectoryW(null_mut(), 0) };
+    if size == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut buffer = vec![0u16; size as usize];
+    let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), size) };
+    if length == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if length >= size {
+        return Err(io::Error::other(
+            "System directory path exceeded buffer size",
+        ));
+    }
+    let mut path = PathBuf::from(OsString::from_wide(&buffer[..length as usize]));
+    path.push("conhost.exe");
+    if !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "conhost.exe was not found in System32",
+        ));
+    }
+    Ok(path)
+}
+
+fn arguments(command: &Command) -> io::Result<String> {
+    let mut parts = vec![
+        String::from("--headless"),
+        quote(text(command.get_program())?),
+    ];
+    for value in command.get_args() {
+        parts.push(quote(text(value)?));
+    }
+    Ok(parts.join(" "))
 }
 
 fn text(value: &OsStr) -> io::Result<&str> {
@@ -79,6 +121,7 @@ mod checks {
 
     #[test]
     fn arguments() {
+        let program = r"C:\O'Brien & Sons\bagua.exe";
         let values = [
             "--config",
             r#"C:\with space\quote\"\\"#,
@@ -88,11 +131,9 @@ mod checks {
             "serve",
             "--orphan",
         ];
-        let mut line = String::from("bagua");
-        for value in values {
-            line.push(' ');
-            line.push_str(&quote(value));
-        }
+        let mut command = Command::new(program);
+        command.args(values);
+        let line = format!("conhost.exe {}", super::arguments(&command).unwrap());
         let line: Vec<_> = line.encode_utf16().chain([0]).collect();
         let mut count = 0;
         let raw = unsafe { CommandLineToArgvW(line.as_ptr(), &mut count) };
@@ -106,7 +147,9 @@ mod checks {
             })
             .collect();
         unsafe { LocalFree(raw.cast()) };
-        assert_eq!(actual, values);
+        let mut expected = vec!["--headless", program];
+        expected.extend(values);
+        assert_eq!(actual, expected);
     }
 
     #[test]
@@ -114,9 +157,13 @@ mod checks {
         let mut command = Command::new(r"C:\O'Brien & Sons\bagua.exe");
         command.args(["--no-config", "--socket", "a & b", "serve", "--orphan"]);
         let text = xml(&command, Path::new(r"C:\O'Brien & Sons")).unwrap();
-        assert!(text.contains(r"<Command>C:\O&apos;Brien &amp; Sons\bagua.exe</Command>"));
+        let host = escape(host().unwrap().to_str().unwrap());
+        assert!(text.contains(&format!("<Command>{host}</Command>")));
+        assert!(text.contains(r"\conhost.exe</Command>"));
         assert!(text.contains(r"<WorkingDirectory>C:\O&apos;Brien &amp; Sons</WorkingDirectory>"));
-        assert!(text.contains("<Arguments>&quot;--no-config&quot; &quot;--socket&quot; &quot;a &amp; b&quot; &quot;serve&quot; &quot;--orphan&quot;</Arguments>"));
+        assert!(text.contains(
+            "<Arguments>--headless &quot;C:\\O&apos;Brien &amp; Sons\\bagua.exe&quot; &quot;--no-config&quot; &quot;--socket&quot; &quot;a &amp; b&quot; &quot;serve&quot; &quot;--orphan&quot;</Arguments>"
+        ));
         assert_eq!(escape("<>\"'&"), "&lt;&gt;&quot;&apos;&amp;");
     }
 }
