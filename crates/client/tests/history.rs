@@ -1,10 +1,10 @@
-use client::{App, Gesture};
+use client::{App, Decor, Gesture, Header, Line, Status};
 use protocol::{
-    Command, Failure, Reply,
+    Command, Failure, Input, Reply,
     wire::{FRAME, History, Message, Scope, Screen, encode},
 };
-use std::time::Instant;
-use terminal::{Engine, Extent};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+use terminal::{Engine, Extent, Key};
 use workspace::{Geometry, Id, World};
 
 #[test]
@@ -141,4 +141,104 @@ fn frames() {
         );
         assert!(drawn < usize::from(width) * 24 * 32);
     }
+}
+
+#[test]
+fn offset() {
+    let extent = Extent::new(80, 12).unwrap();
+    let mut world = World::default();
+    let created = world.create(Geometry::new(80, 12).unwrap()).unwrap();
+    let pane = created.pane;
+    let mut app = App::new(Id::new(100).unwrap(), created.session, extent);
+    app.catalog(world.snapshot()).unwrap();
+    app.decorate(Decor {
+        header: Header::format(Some("scroll={{pane.scroll}};")).unwrap(),
+        status: Status::format(
+            Some(vec![
+                Line::new("", "", "").unwrap(),
+                Line::new("scroll={{pane.scroll}};notice={{notice.text}};", "", "").unwrap(),
+            ]),
+            "UTC",
+            15,
+        )
+        .unwrap(),
+    });
+    app.tick(Instant::now() + Duration::from_secs(3), UNIX_EPOCH);
+    let mut engine = Engine::new(extent, 50).unwrap();
+    for index in 0..70 {
+        engine
+            .feed(format!("line-{index:02}\r\n").as_bytes())
+            .unwrap();
+    }
+    app.accept(Message::Screen {
+        pane,
+        state: Screen::from(&engine.snapshot()),
+    })
+    .unwrap();
+
+    let commands = app.handle(Gesture::History(-1)).unwrap();
+    let [Command::History { read, .. }] = commands.as_slice() else {
+        panic!("history read expected");
+    };
+    app.bind(1, pane, read);
+    let range = engine.history().range();
+    let scope = Scope {
+        host: [2; 16],
+        pane,
+        epoch: engine.epoch(),
+    };
+    app.accept(Message::History {
+        request: 1,
+        state: History {
+            ticket: read.ticket,
+            scope,
+            start: range.start,
+            next: range.next,
+            top: range.next - 10,
+            column: 0,
+            bytes: range.bytes,
+            evicted: range.evicted,
+            screen: Screen::from(&engine.snapshot().view(10).unwrap()),
+        },
+    })
+    .unwrap();
+    let frame = String::from_utf8(app.draw().unwrap()).unwrap();
+    assert!(frame.contains("History 10/50"));
+    assert!(!frame.contains("History 10/50 +"));
+    assert!(frame.contains("scroll=10/50;notice=;"));
+
+    let commands = app.handle(Gesture::Pan(Key::Right)).unwrap();
+    let [Command::History { read, .. }] = commands.as_slice() else {
+        panic!("horizontal history read expected");
+    };
+    assert_eq!(read.column, 4);
+    app.bind(2, pane, read);
+    app.accept(Message::History {
+        request: 2,
+        state: History {
+            ticket: read.ticket,
+            scope,
+            start: range.start,
+            next: range.next,
+            top: range.next - 10,
+            column: 4,
+            bytes: range.bytes,
+            evicted: range.evicted,
+            screen: Screen::from(&engine.snapshot().view(10).unwrap()),
+        },
+    })
+    .unwrap();
+    let frame = String::from_utf8(app.draw().unwrap()).unwrap();
+    assert!(frame.contains("History 10/50 +4"));
+    assert!(frame.contains("scroll=10/50 +4;notice=;"));
+
+    assert!(
+        app.handle(Gesture::Input(Input::Key(Key::End)))
+            .unwrap()
+            .is_empty()
+    );
+    let frame = String::from_utf8(app.draw().unwrap()).unwrap();
+    assert!(!frame.contains("History "));
+    assert!(!frame.contains("Live"));
+    assert!(frame.contains("scroll=;notice=;"));
 }

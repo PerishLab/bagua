@@ -1,4 +1,6 @@
+mod badge;
 mod hyperlinks;
+mod mount;
 mod resize;
 
 use client::{App, Decor};

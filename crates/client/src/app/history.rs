@@ -40,6 +40,10 @@ impl App {
             .filter(|view| view.scope.pane == pane)
     }
 
+    pub(crate) fn offset(&self, pane: Id) -> Option<String> {
+        self.history(pane).map(offset)
+    }
+
     pub fn current(&self, pane: Id, read: &Read) -> bool {
         self.past
             .wanted
@@ -60,7 +64,7 @@ impl App {
         self.past.wanted = None;
         self.past.request = None;
         self.selection = None;
-        self.status("Live");
+        self.dirty = true;
     }
 
     pub(crate) fn scroll(&mut self, pane: Id, rows: i32) -> Result<Vec<Command>, Failure> {
@@ -153,16 +157,10 @@ impl App {
         if self.focus() != Some(pane) || live.extent != view.screen.extent {
             return Ok(());
         }
-        self.status(format!(
-            "{}..{} / {} retained; col {}; PgUp/PgDn, End live",
-            view.top,
-            view.top + u64::from(view.screen.extent.height()),
-            view.next,
-            view.column
-        ));
         self.past.view = Some(view);
         self.past.wanted = None;
         self.past.request = None;
+        self.dirty = true;
         Ok(())
     }
 
@@ -191,5 +189,15 @@ impl App {
         } else {
             self.error("No scrollback retained in this pane");
         }
+    }
+}
+
+pub(super) fn offset(view: &History) -> String {
+    let back = view.next.saturating_sub(view.top);
+    let retained = view.next.saturating_sub(view.start);
+    if view.column > 0 {
+        format!("{back}/{retained} +{}", view.column)
+    } else {
+        format!("{back}/{retained}")
     }
 }

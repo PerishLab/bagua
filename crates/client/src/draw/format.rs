@@ -68,6 +68,34 @@ fn put(row: &mut Row, span: Range<u16>, spans: &[Span], theme: &Theme) {
 }
 
 impl App {
+    pub(crate) fn trim(&self, pane: workspace::Id, span: Range<u16>) -> Range<u16> {
+        let width = span.end.saturating_sub(span.start);
+        if width == 0 || self.reading().is_some() {
+            return span;
+        }
+        let Some(badge) = self.badge(pane) else {
+            return span;
+        };
+        let size = (badge.width() + 2).min(usize::from(width)) as u16;
+        span.start..span.end.saturating_sub(size)
+    }
+
+    pub(super) fn stamp(
+        &self,
+        row: &mut Row,
+        pane: workspace::Id,
+        span: Range<u16>,
+        style: Style,
+    ) -> Range<u16> {
+        let body = self.trim(pane, span.clone());
+        if body.end < span.end
+            && let Some(badge) = self.badge(pane)
+        {
+            row.label(body.end..span.end, &format!(" {badge} "), style);
+        }
+        body
+    }
+
     pub(super) fn label(&self, row: &mut Row, place: Placement) -> bool {
         let header = &self.decor.header;
         let Some(template) = &header.template else {
@@ -81,15 +109,16 @@ impl App {
         if header.border {
             row.label(
                 span.clone(),
-                &"─".repeat(usize::from(span.end - span.start)),
+                &"─".repeat(usize::from(span.end.saturating_sub(span.start))),
                 tone(false, 0, false),
             );
         } else {
             row.fill(span.clone(), theme.base);
         }
+        let body = self.stamp(row, place.pane, span, theme.active);
         let mut frame = Frame::new(self, Some(place.pane));
-        frame.width = usize::from(span.end - span.start);
-        put(row, span, &template.render(&frame), &theme);
+        frame.width = usize::from(body.end.saturating_sub(body.start));
+        put(row, body, &template.render(&frame), &theme);
         true
     }
 
@@ -99,12 +128,21 @@ impl App {
                 let mut rows: Vec<_> = layout.lines.iter().map(|line| self.line(line)).collect();
                 let system = self.system();
                 if !system.is_empty() {
-                    let mut row = Row::new(self.viewport.width());
-                    row.label(
-                        0..self.viewport.width(),
-                        &system,
-                        Theme::status(&self.decor.status).active,
-                    );
+                    let width = self.viewport.width();
+                    let theme = Theme::status(&self.decor.status);
+                    let mut row = Row::new(width);
+                    let text = if system.width() + 2 <= usize::from(width) {
+                        format!(" {system} ")
+                    } else {
+                        system
+                    };
+                    let style = if self.alert() {
+                        theme.active
+                    } else {
+                        row.fill(0..width, theme.base);
+                        theme.base
+                    };
+                    row.label(0..width, &text, style);
                     rows[0] = row;
                 }
                 rows
@@ -150,14 +188,44 @@ impl App {
         row
     }
 
+    fn headed(&self) -> bool {
+        self.session().is_some_and(workspace::Session::header) && self.reading().is_none()
+    }
+
+    fn alert(&self) -> bool {
+        [
+            self.urgent,
+            self.recovering,
+            self.reconnecting,
+            self.leader.is_some(),
+            self.drift,
+            self.isolated,
+            self.reading().is_some(),
+            !self.headed() && self.local(),
+        ]
+        .into_iter()
+        .any(std::convert::identity)
+    }
+
     fn system(&self) -> String {
         let mut values = Vec::new();
         let mode = self.mode();
-        if !self.controller() && !mode.starts_with("Observe") {
-            values.push("Observe".into());
-        }
-        if mode != "Live" {
-            values.push(mode);
+        if self.headed() {
+            if !self.controller() {
+                values.push("Observe".into());
+            }
+            if self.reconnecting {
+                values.push("Reconnecting".into());
+            } else if self.recovering {
+                values.push("Recovering".into());
+            }
+        } else {
+            if !self.controller() && !mode.starts_with("Observe") {
+                values.push("Observe".into());
+            }
+            if mode != "Live" {
+                values.push(mode);
+            }
         }
         if let Some(prefix) = &self.leader {
             values.push(format!("{prefix}: prefix pending"));
