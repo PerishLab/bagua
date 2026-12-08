@@ -152,9 +152,10 @@ impl App {
             place.frame.x,
             place.frame.x + place.frame.geometry.columns(),
         );
-        let captions = self.captions(place.pane, span);
-        if !captions.is_empty() {
-            for (range, _, caption) in captions {
+        if !self.captions(place.pane, span.clone()).is_empty() {
+            let style = format::Theme::header(&self.decor.header, true).active;
+            let body = self.stamp(row, place.pane, span, style);
+            for (range, _, caption) in self.captions(place.pane, body) {
                 row.label(
                     range,
                     &caption,
@@ -168,7 +169,8 @@ impl App {
         }
         let active = self.focus() == Some(place.pane);
         let decor = &self.decor.header;
-        let style = format::Theme::header(decor, active).base;
+        let theme = format::Theme::header(decor, active);
+        let style = theme.base;
         let text: Vec<_> = decor
             .components
             .iter()
@@ -183,20 +185,17 @@ impl App {
                 _ => String::new(),
             })
             .collect();
-        let span = self.span(
-            place.frame.x,
-            place.frame.x + place.frame.geometry.columns(),
-        );
         if decor.border {
             row.label(
                 span.clone(),
-                &"─".repeat(usize::from(span.end - span.start)),
+                &"─".repeat(usize::from(span.end.saturating_sub(span.start))),
                 tone(false, 0, false),
             );
         } else {
             row.fill(span.clone(), style);
         }
-        row.label(span, &text.join(" | "), style);
+        let body = self.stamp(row, place.pane, span, theme.active);
+        row.label(body, &text.join(" | "), style);
     }
 
     pub(super) fn activity(&self, pane: workspace::Id) -> &'static str {

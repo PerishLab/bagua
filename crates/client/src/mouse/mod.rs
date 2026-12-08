@@ -166,9 +166,12 @@ impl App {
         let Some(place) = place else {
             return Ok(None);
         };
-        let span = self.span(
-            place.frame.x,
-            place.frame.x + place.frame.geometry.columns(),
+        let span = self.trim(
+            place.pane,
+            self.span(
+                place.frame.x,
+                place.frame.x + place.frame.geometry.columns(),
+            ),
         );
         if let Some((_, name, _)) = self
             .captions(place.pane, span)

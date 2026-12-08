@@ -53,7 +53,7 @@ impl App {
         }
         let prefix = label(&binding.front);
         let count = binding.additional.len() + 1;
-        let width = usize::from(span.end - span.start);
+        let width = usize::from(span.end.saturating_sub(span.start));
         let edge = |i| span.start + (width * i / count) as u16;
         binding
             .domains()

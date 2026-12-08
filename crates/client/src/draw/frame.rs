@@ -92,6 +92,10 @@ impl Lookup for Frame<'_> {
             Field::Command | Field::Directory | Field::Leaf => self.metadata(field),
             Field::Active => flag(self.pane().is_some_and(|p| self.app.focus() == Some(p))),
             Field::State => self.pane().map_or("?", |p| self.app.activity(p)).into(),
+            Field::Scroll => self
+                .pane()
+                .and_then(|p| self.app.offset(p))
+                .unwrap_or_default(),
             Field::Role => if self.app.controller() {
                 "control"
             } else {

@@ -115,6 +115,24 @@ impl App {
         if let Some(selection) = &self.selection {
             return format!("{role} {},{}", selection.end.x + 1, selection.end.y + 1);
         }
+        if let Some(view) = &self.past.view {
+            return format!("{role} {}", super::history::offset(view));
+        }
         role.into()
+    }
+
+    pub(crate) fn badge(&self, pane: workspace::Id) -> Option<String> {
+        if let Some(selection) = self.selection.as_ref().filter(|s| s.pane == pane) {
+            return Some(format!(
+                "Copy {},{}",
+                selection.end.x + 1,
+                selection.end.y + 1
+            ));
+        }
+        self.offset(pane).map(|text| format!("History {text}"))
+    }
+
+    pub(crate) fn local(&self) -> bool {
+        self.selection.is_some() || self.past.view.is_some()
     }
 }
