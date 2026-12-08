@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn snapshot() {
     let (mut runner, mut wire, mut world) = setup();
+    runner.program = None;
     runner
         .stage(Gesture::Split(workspace::Axis::Columns))
         .unwrap();
@@ -61,8 +62,12 @@ fn snapshot() {
     assert_eq!(runner.intents.len(), 1);
     runner.pending().unwrap();
     runner.channel.flush().unwrap();
-    assert!(
-        matches!(wire.take().unwrap().command, Command::Start { pane, .. } if pane == Id::new(4).unwrap())
+    assert_eq!(
+        wire.take().unwrap().command,
+        Command::Shell {
+            pane: Id::new(4).unwrap(),
+            cwd: Some("/".into())
+        },
     );
     runner.receive(Message::Catalog(world.snapshot())).unwrap();
     runner.release();

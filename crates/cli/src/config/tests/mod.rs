@@ -265,4 +265,5 @@ fn templates() {
     assert_eq!(config.decor().status.rows(), 2);
 }
 
+mod shell;
 mod socket;

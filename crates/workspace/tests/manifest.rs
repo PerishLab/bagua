@@ -9,6 +9,8 @@ fn roundtrip() {
     let actor = Id::new(100).unwrap();
     let geom = Geometry::new(100, 30).unwrap();
     let created = world.named(geom, "work".into()).unwrap();
+    world.anchor(created.session, "/original".into()).unwrap();
+    world.anchor(created.session, "/another".into()).unwrap();
     world
         .apply(
             actor,
@@ -67,6 +69,7 @@ fn roundtrip() {
     let snap = restored.snapshot();
     let session = snap.sessions().next().unwrap();
     assert_eq!(session.name(), "work");
+    assert_eq!(restored.origin(session.id()), Some("/original"));
     assert!(session.controller().is_none());
     assert!(session.header());
     assert_eq!(session.edge(), Edge::Bottom);

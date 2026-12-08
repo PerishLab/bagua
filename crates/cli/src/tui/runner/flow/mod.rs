@@ -154,20 +154,25 @@ impl Runner {
     }
 
     fn relaunch(&self, key: crossterm::event::KeyEvent) -> Option<Command> {
-        if key.code != crossterm::event::KeyCode::Enter || !key.modifiers.is_empty() {
+        if key.code != crossterm::event::KeyCode::Enter
+            || key.kind != crossterm::event::KeyEventKind::Press
+            || !key.modifiers.is_empty()
+        {
             return None;
         }
         if !self.app.controller() {
             return None;
         }
         let pane = self.app.pending()?;
-        let base = self.program.as_ref()?;
-        Some(Command::Start {
-            pane,
-            program: Program {
-                cwd: String::new(),
-                ..base.clone()
+        Some(match self.program.clone() {
+            Some(program) => Command::Start {
+                pane,
+                program: Program {
+                    cwd: String::new(),
+                    ..program
+                },
             },
+            None => Command::Shell { pane, cwd: None },
         })
     }
 
@@ -205,14 +210,6 @@ impl Runner {
             let changing = intent::mutation(&command);
             if changing {
                 self.routing.command()?;
-            }
-            if matches!(
-                command,
-                Command::Workspace(Operation::Split { .. } | Operation::Window(_))
-            ) && self.program.is_none()
-            {
-                self.refuse("provide --executable and --cwd before creating panes");
-                continue;
             }
             if !self.enqueue(command) && changing {
                 self.refuse("the layout intent exceeded its admission budget");

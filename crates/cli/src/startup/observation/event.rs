@@ -49,7 +49,7 @@ pub(crate) fn kind(command: &protocol::Command) -> Option<Kind> {
             None
         }
         Command::Workspace(_) => Some(Kind::Workspace),
-        Command::Start { .. } => Some(Kind::Start),
+        Command::Start { .. } | Command::Shell { .. } => Some(Kind::Start),
         Command::Describe(_) => Some(Kind::Describe),
         Command::Shutdown => Some(Kind::Shutdown),
         _ => None,

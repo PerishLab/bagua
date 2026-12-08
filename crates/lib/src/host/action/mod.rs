@@ -1,10 +1,12 @@
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) mod mount;
+mod shell;
 use super::{Host, pane::Pane};
 use protocol::{
     Command, Failure, Outcome, Reply, Request, Status,
     wire::{Fault, Message, Program},
 };
+use shell::valid;
 use workspace::{Id, State, Target};
 
 impl Host {
@@ -31,6 +33,7 @@ impl Host {
             Command::Drain { manifest } => self.drain(actor, id, manifest),
             Command::Workspace(operation) => self.operation(actor, id, operation),
             Command::Start { pane, program } => self.start(actor, id, (pane, program)),
+            Command::Shell { pane, cwd } => self.shell(actor, id, (pane, cwd)),
             Command::Send { pane, input } => self.send(actor, id, (pane, input)),
             Command::Inspect(pane) => self.inspect(actor, id, pane),
             Command::Describe(pane) => self.describe(actor, id, pane),
@@ -49,14 +52,30 @@ impl Host {
         }
     }
 
-    fn start(&mut self, actor: Id, request: u64, data: (Id, Program)) -> Result<(), Failure> {
-        let (id, program) = data;
+    fn authorize(&self, actor: Id, id: Id) -> Result<(Id, Id), Failure> {
         let (session, window) = self.world.location(Target::Pane(id))?;
         let window = window.ok_or(Failure::Target)?;
         self.world.session(session).unwrap().require(actor)?;
         if self.world.pane(id).unwrap().state() != State::Pending {
             return Err(Failure::Pending);
         }
+        Ok((session, window))
+    }
+
+    fn start(&mut self, actor: Id, request: u64, data: (Id, Program)) -> Result<(), Failure> {
+        let location = self.authorize(actor, data.0)?;
+        self.launch(actor, request, location, data)
+    }
+
+    fn launch(
+        &mut self,
+        actor: Id,
+        request: u64,
+        location: (Id, Id),
+        data: (Id, Program),
+    ) -> Result<(), Failure> {
+        let (session, window) = location;
+        let (id, program) = data;
         let extent = self.extent(id)?;
         if let std::collections::btree_map::Entry::Vacant(entry) = self.panes.entry(id) {
             entry.insert(Pane::new(extent, self.history)?);
@@ -68,6 +87,9 @@ impl Host {
         } else {
             program.cwd
         };
+        if valid(&cwd) && self.world.origin(session).is_none() {
+            self.world.anchor(session, cwd.clone())?;
+        }
         let mut environment: std::collections::BTreeMap<String, String> = program
             .environment
             .into_iter()

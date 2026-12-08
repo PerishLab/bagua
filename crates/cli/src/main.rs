@@ -36,36 +36,6 @@ use options::Options;
 use protocol::Request;
 use std::process::ExitCode;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const KEYS: &[&str] = &[
-    "HOME",
-    "PATH",
-    "XDG_CONFIG_HOME",
-    "XDG_RUNTIME_DIR",
-    "XDG_STATE_HOME",
-    "LOCUS_API",
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "TZ",
-];
-
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-const KEYS: &[&str] = &[
-    "SYSTEMROOT",
-    "WINDIR",
-    "COMSPEC",
-    "PATH",
-    "PATHEXT",
-    "LOCALAPPDATA",
-    "APPDATA",
-    "USERPROFILE",
-    "TEMP",
-    "TMP",
-    "LOCUS_API",
-    "TZ",
-];
-
 fn main() -> ExitCode {
     if let Err(error) = plumb::identity!("BAGUA") {
         eprintln!("{error}");
@@ -92,7 +62,7 @@ fn main() -> ExitCode {
     let mut observation = None;
     let result = config::load(&args, &|name| std::env::var_os(name)).and_then(|mut config| {
         config.apply(&mut args);
-        defaults(&mut args, &config)?;
+        entry(&mut args)?;
         config::validate(&args)?;
         #[cfg(any(
             all(target_os = "linux", target_arch = "x86_64"),
@@ -180,77 +150,42 @@ fn initialize(args: &Options, config: &mut config::Loaded) -> Result<(), Error> 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     let executable = std::env::current_exe()?;
     let image = startup::image(&executable)?;
-    let mut envmap = std::collections::BTreeMap::new();
-    let pairs: Vec<_> = KEYS
-        .iter()
-        .copied()
-        .filter_map(|key| {
-            let value = std::env::var_os(key)?;
-            if let Ok(text) = value.clone().into_string() {
-                envmap.insert(key.to_owned(), text);
-            }
-            Some((key.into(), value))
-        })
-        .collect();
-    let (sh, argv) = config::shell(&envmap);
-    envmap.insert("TERM".into(), "xterm-256color".into());
+    let pairs = config::sanitize(std::env::vars_os());
+    let shell = if matches!(args.selected(), options::Action::Serve { .. }) {
+        let environment = pairs
+            .iter()
+            .filter_map(|(key, value)| Some((key.to_str()?.to_owned(), value.to_str()?.to_owned())))
+            .collect();
+        Some(config.shell(environment, cwd()?))
+    } else {
+        None
+    };
     config.invocation = Some(startup::Invocation {
         executable,
         image,
         environment: radicula_process::Environment::new(pairs),
-        shell: protocol::wire::Program {
-            executable: sh,
-            arguments: argv,
-            cwd: String::new(),
-            environment: envmap,
-        },
+        shell,
     });
     Ok(())
 }
 
-fn defaults(args: &mut Options, config: &config::Loaded) -> Result<(), Error> {
-    let want = matches!(args.selected(), options::Action::Enter { launch, .. } if launch.executable.is_none())
-        || matches!(
-            args.selected(),
-            options::Action::Upgrade { resume: true, .. }
-        );
-    if args.observe || !want {
-        return Ok(());
+fn entry(args: &mut Options) -> Result<(), Error> {
+    if !args.observe
+        && let options::Action::Enter { launch, .. } =
+            args.action.get_or_insert_with(options::Action::ordinary)
+        && launch.executable.is_none()
+        && launch.cwd.is_none()
+    {
+        launch.cwd = Some(cwd()?);
     }
-    let mut environment = std::collections::BTreeMap::new();
-    for (key, value) in std::env::vars_os() {
-        let key = key
-            .into_string()
-            .map_err(|_| Error::config("interactive default environment key must be UTF-8"))?;
-        if config::reserved(&key) {
-            continue;
-        }
-        if cfg!(windows) && (key.is_empty() || key.contains('=')) {
-            continue;
-        }
-        let value = value
-            .into_string()
-            .map_err(|_| Error::config("interactive default environment value must be UTF-8"))?;
-        environment.insert(key, value);
-    }
-    let (executable, argv) = config::shell(&environment);
-    if cfg!(windows) {
-        environment.retain(|key, _| !key.eq_ignore_ascii_case("TERM"));
-    }
-    environment.insert("TERM".into(), "xterm-256color".into());
-    let cwd = std::env::current_dir()?
+    Ok(())
+}
+
+fn cwd() -> Result<String, Error> {
+    config::strip(std::env::current_dir()?)
         .into_os_string()
         .into_string()
-        .map_err(|_| Error::config("interactive default cwd must be UTF-8"))?;
-    config.defaults(
-        args,
-        protocol::wire::Program {
-            executable,
-            arguments: argv,
-            cwd,
-            environment,
-        },
-    )
+        .map_err(|_| Error::config("interactive default cwd must be UTF-8"))
 }
 
 #[cfg_attr(

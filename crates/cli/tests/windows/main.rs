@@ -4,6 +4,7 @@ mod discovery;
 mod inspect;
 mod job;
 mod peer;
+mod shell;
 mod upgrade;
 
 use bagua::ipc::{Connection, Service};
@@ -203,11 +204,12 @@ fn interactive() {
     let socket = home.path().join("bagua").join("runtime").join("host.sock");
     let (_login, mut first) = job::session(home.path(), Size::new(100, 30).unwrap());
     first.until("control");
+    first.until("PS ");
     assert!(bagua::ipc::private(socket.parent().unwrap()).unwrap());
     first.send(b"Write-Output 'BAGUA_WIN_OK'\r");
     first.until("BAGUA_WIN_OK");
     first.send(b"\x07v");
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(45);
     while peer::catalog(&socket)
         .sessions()
         .flat_map(|session| session.windows())

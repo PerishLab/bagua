@@ -13,6 +13,8 @@ pub struct Session {
     header: bool,
     #[serde(default)]
     edge: crate::Edge,
+    #[serde(skip)]
+    pub(crate) origin: Option<String>,
 }
 
 impl Session {
@@ -27,6 +29,7 @@ impl Session {
             selected: None,
             header: false,
             edge: crate::Edge::Top,
+            origin: None,
         }
     }
 
@@ -46,6 +49,7 @@ impl Session {
             selected,
             header: saved.header,
             edge: saved.edge,
+            origin: saved.origin.clone(),
         }
     }
 

@@ -24,6 +24,9 @@ impl Loaded {
                 "executable": program.executable, "cwd": program.cwd,
                 "args": program.arguments.len(), "environment": program.environment.keys().collect::<Vec<_>>()
             })),
+            "shell": self.config.shell.as_ref().map(|shell| serde_json::json!({
+                "executable": shell.executable, "cwd": shell.cwd, "args": shell.arguments.len()
+            })),
             "interactive_defaults": if self.config.program.is_none() { Some(defaults()) } else { None },
             "bindings": {"prefix": self.config.bindings.prefix, "direct": self.config.bindings.direct},
             "mouse": {"enabled": self.config.mouse.enabled, "resize": self.config.mouse.resize, "drag_select": self.config.mouse.drag, "copy_on_release": self.config.mouse.release, "modifier": self.config.mouse.modifier},
@@ -31,7 +34,7 @@ impl Loaded {
             "header": {"enabled": self.config.header.enabled, "position":self.config.header.position, "mode":if self.decor.header.template.is_some() {"template"} else {"components"}, "format":self.decor.header.template.as_ref().map(|t|t.source()), "components":self.config.header.components, "border":self.decor.header.border, "color":self.decor.header.color, "active":self.decor.header.active, "inactive":self.decor.header.inactive, "foreground":self.decor.header.foreground, "highlight":self.decor.header.highlight},
             "status": {"position":self.config.status.position, "mode":if self.decor.status.layout.is_some() {"template"} else {"components"}, "rows":self.decor.status.rows(), "lines":self.decor.status.layout.as_ref().map(|layout|layout.lines.iter().map(|line|serde_json::json!({"left":line.left.source(),"center":line.center.source(),"right":line.right.source(),"fill":line.fill})).collect::<Vec<_>>()), "components":self.config.status.components, "color":self.decor.status.color, "active":self.decor.status.active, "inactive":self.decor.status.inactive, "foreground":self.decor.status.foreground, "highlight":self.decor.status.highlight, "separator":self.decor.status.separator, "timezone":self.config.status.timezone, "refresh_seconds":self.config.status.refresh},
             "reload": ["client.prefix", "client.escape_ms", "bindings", "mouse", "clipboard", "header", "status"],
-            "restart": ["host.socket", "host.providers", "program", "history", "workspace", "locus"],
+            "restart": ["host.socket", "host.providers", "shell", "program", "history", "workspace", "locus"],
             "locus": {"configured": self.locus().is_some(), "default": "off", "buffer": buffer(), "failure": "diagnostic only; business result is preserved"},
             "unsupported": [],
         })
@@ -40,9 +43,9 @@ impl Loaded {
 
 fn defaults() -> &'static str {
     if cfg!(windows) {
-        "enter uses pwsh.exe on PATH or Windows PowerShell, invocation cwd and an explicit snapshot of the invocation environment; TERM=xterm-256color"
+        "Host uses [shell], or pwsh.exe on its PATH or Windows PowerShell, with a sanitized Host environment. Enter sets the new session origin."
     } else {
-        "enter uses invocation SHELL or /bin/sh, invocation cwd and an explicit snapshot of the invocation environment; TERM=xterm-256color"
+        "Host uses [shell], or its SHELL or /bin/sh, with a sanitized Host environment. Enter sets the new session origin."
     }
 }
 

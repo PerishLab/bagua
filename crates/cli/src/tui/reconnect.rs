@@ -2,7 +2,7 @@ use crate::{error::Error, session::Session};
 use bagua::ipc::Connection;
 use client::Terminal;
 use crossterm::event::{Event, KeyCode, KeyModifiers};
-use protocol::{Command, Failure};
+use protocol::{Command, Failure, wire::Image};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -28,7 +28,7 @@ pub(super) struct Spec<'a> {
     pub target: Id,
     pub size: (u16, u16),
     pub reserved: u16,
-    pub config: &'a crate::config::Loaded,
+    pub image: Option<Image>,
 }
 
 pub(super) fn attempt(
@@ -111,8 +111,8 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
     };
     let mut drift = false;
     let mut qualified = false;
-    if let Some(invocation) = spec.config.invocation.as_ref()
-        && rpc.identity != Some(invocation.image)
+    if let Some(image) = spec.image
+        && rpc.identity != Some(image)
     {
         let local = protocol::wire::Witness::current(env!("CARGO_PKG_VERSION"));
         if rpc

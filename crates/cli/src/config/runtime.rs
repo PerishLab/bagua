@@ -1,4 +1,4 @@
-use super::{Loaded, display};
+use super::Loaded;
 use crate::{
     error::Error,
     options::{Action, Options},
@@ -20,20 +20,47 @@ pub(super) fn environment(
     Ok(Some(path))
 }
 
-pub(super) fn reserved(key: &str) -> bool {
-    const NAMES: [&str; 4] = [
-        "BAGUA_SOCKET",
-        "BAGUA_SESSION",
-        "BAGUA_WINDOW",
-        "BAGUA_PANE",
-    ];
-    NAMES.iter().any(|name| {
-        if cfg!(windows) {
-            key.eq_ignore_ascii_case(name)
-        } else {
-            key == *name
-        }
-    })
+pub(crate) fn sanitize(
+    pairs: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let mut pairs: Vec<_> = pairs
+        .into_iter()
+        .filter(|(key, value)| {
+            key.to_str().is_some_and(allowed)
+                && value.to_str().is_some_and(|text| !text.contains('\0'))
+        })
+        .collect();
+    pairs.push(("TERM".into(), "xterm-256color".into()));
+    pairs
+}
+
+fn allowed(key: &str) -> bool {
+    if key.is_empty() || key.contains(['=', '\0']) {
+        return false;
+    }
+    let folded;
+    let key = if cfg!(windows) {
+        folded = key.to_ascii_uppercase();
+        folded.as_str()
+    } else {
+        key
+    };
+    !matches!(
+        key,
+        "LOCUS_PARENT"
+            | "SSH_CLIENT"
+            | "SSH_CONNECTION"
+            | "SSH_TTY"
+            | "TERM"
+            | "TERM_PROGRAM"
+            | "TERM_PROGRAM_VERSION"
+            | "VTE_VERSION"
+            | "TMUX"
+            | "TMUX_PANE"
+            | "STY"
+    ) && !["BAGUA_", "WT_", "WEZTERM_", "KITTY_", "ALACRITTY_"]
+        .iter()
+        .any(|prefix| key.starts_with(prefix))
 }
 
 #[cfg(not(windows))]
@@ -80,6 +107,7 @@ pub(super) fn path(get: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<Path
 pub(super) fn shell(environment: &BTreeMap<String, String>) -> (String, Vec<String>) {
     let executable = environment
         .get("SHELL")
+        .filter(|path| PathBuf::from(path).is_absolute() && !path.contains('\0'))
         .cloned()
         .unwrap_or_else(|| "/bin/sh".into());
     (executable, vec!["-i".into()])
@@ -193,21 +221,5 @@ impl Loaded {
 
     pub fn runtime(&self) -> Option<&std::path::Path> {
         self.runtime.as_deref()
-    }
-
-    pub fn defaults(
-        &self,
-        args: &mut Options,
-        program: protocol::wire::Program,
-    ) -> Result<(), Error> {
-        super::launch::check(&program).map_err(|error| {
-            Error::config(format!(
-                "{}: interactive default: {}",
-                display(&self.path),
-                error.message()
-            ))
-        })?;
-        super::launch::apply(args, &Some(program));
-        Ok(())
     }
 }

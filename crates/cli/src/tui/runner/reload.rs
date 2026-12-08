@@ -1,7 +1,8 @@
 use super::Runner;
 
 impl Runner {
-    pub(crate) fn configure(mut self, config: crate::config::Loaded) -> Self {
+    pub(crate) fn configure(mut self, mut config: crate::config::Loaded) -> Self {
+        self.image = config.invocation.take().map(|invocation| invocation.image);
         self.config = config;
         self.delay();
         self
@@ -71,7 +72,7 @@ impl Runner {
             target,
             size,
             reserved,
-            config: &self.config,
+            image: self.image,
         };
         let Some(rejoined) =
             super::super::reconnect::attempt(&spec, &mut self.app, terminal, stop)?

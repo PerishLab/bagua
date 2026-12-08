@@ -32,9 +32,6 @@ impl Entry<'_, '_> {
             .unwrap_or(&self.config.workspace().name)
             .clone();
         let program = crate::config::launch(launch)?;
-        if !self.options.observe && program.is_none() {
-            return Err(Failure::Payload.into());
-        }
         let result = self.rpc.call(
             Command::Workspace(Operation::Enter(workspace::Entry {
                 name: name.clone(),
@@ -52,11 +49,7 @@ impl Entry<'_, '_> {
                     return Ok(None);
                 };
                 if session.control {
-                    start(
-                        self.rpc,
-                        session.session,
-                        program.as_ref().ok_or(Failure::Payload)?,
-                    )?;
+                    start(self.rpc, session.session, program.as_ref(), None)?;
                 }
                 return Ok(Some((session.session, program)));
             }
@@ -64,7 +57,13 @@ impl Entry<'_, '_> {
         }
         let session = self.rpc.entered.take().ok_or(Failure::Payload)?;
         if !self.options.observe {
-            start(self.rpc, session, program.as_ref().unwrap())?;
+            let cwd = self
+                .rpc
+                .created
+                .contains(&Target::Session(session))
+                .then(|| launch.cwd.clone())
+                .flatten();
+            start(self.rpc, session, program.as_ref(), cwd)?;
         }
         Ok(Some((session, program)))
     }
@@ -147,7 +146,12 @@ impl Entry<'_, '_> {
     }
 }
 
-fn start(rpc: &mut Session, session: Id, program: &Program) -> Result<(), Error> {
+fn start(
+    rpc: &mut Session,
+    session: Id,
+    program: Option<&Program>,
+    cwd: Option<String>,
+) -> Result<(), Error> {
     let snapshot = rpc
         .call(Command::Workspace(Operation::Read), false)?
         .ok_or(Failure::Payload)?;
@@ -180,12 +184,13 @@ fn start(rpc: &mut Session, session: Id, program: &Program) -> Result<(), Error>
                 .ok_or(Failure::Payload)?
         }
     };
-    rpc.call(
-        Command::Start {
+    let command = match program {
+        Some(program) => Command::Start {
             pane,
             program: program.clone(),
         },
-        false,
-    )?;
+        None => Command::Shell { pane, cwd },
+    };
+    rpc.call(command, false)?;
     Ok(())
 }

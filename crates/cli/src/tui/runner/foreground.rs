@@ -8,17 +8,13 @@ use workspace::{Id, Operation, Target};
 
 impl Runner {
     pub(super) fn dispatch(&mut self, queued: Queued) -> Result<bool, Error> {
-        if !matches!(
-            queued.command,
-            Command::Workspace(Operation::Split { .. } | Operation::Window(_))
-        ) {
-            return self.submit(queued.command, Job::Ordinary);
+        match queued.command {
+            Command::Start { pane, .. } | Command::Shell { pane, .. } => {
+                return self.submit(queued.command, Job::Start(pane));
+            }
+            Command::Workspace(Operation::Split { .. } | Operation::Window(_)) => {}
+            _ => return self.submit(queued.command, Job::Ordinary),
         }
-        let prepared = queued.program.is_some();
-        let program = queued
-            .program
-            .or_else(|| self.program.clone())
-            .ok_or(Failure::Payload)?;
         let resolve = self.config.workspace().cwd == "foreground";
         if resolve
             && !matches!(queued.command, Command::Workspace(Operation::Window(_)))
@@ -28,7 +24,7 @@ impl Runner {
             return Ok(true);
         }
         if resolve
-            && !prepared
+            && queued.cwd.is_none()
             && let Some(pane) = queued.source
         {
             if self
@@ -43,7 +39,6 @@ impl Runner {
                 Job::Resolve {
                     pane,
                     command: queued.command,
-                    program,
                 },
             )?;
             return Ok(false);
@@ -58,9 +53,9 @@ impl Runner {
                 return Ok(true);
             }
             self.app
-                .status("Empty workspace: using the explicit launch directory");
+                .status("Empty workspace: using the launch directory");
         }
-        self.submit(queued.command, Job::Spawn(program))
+        self.submit(queued.command, Job::Spawn(queued.cwd))
     }
 
     pub(super) fn described(
@@ -72,7 +67,6 @@ impl Runner {
         let Some(Job::Resolve {
             pane: expected,
             command,
-            program,
         }) = self.jobs.get(&request)
         else {
             return Err(Failure::Identity.into());
@@ -86,19 +80,26 @@ impl Runner {
         if state.cwd.len() > 4096 || state.command.len() > 256 {
             return Err(Failure::Capacity.into());
         }
-        let mut program = program.clone();
-        program.cwd = state.cwd.clone();
-        if let Err(error) = crate::config::verify(&program) {
+        if !crate::config::directory(&state.cwd) {
             self.refused(request);
             self.jobs.insert(request, Job::Ordinary);
-            self.refuse(error.message());
+            self.refuse("no current pane directory; operation refused");
             return Ok(());
+        }
+        if let Some(mut program) = self.program.clone() {
+            program.cwd = state.cwd.clone();
+            if let Err(error) = crate::config::verify(&program) {
+                self.refused(request);
+                self.jobs.insert(request, Job::Ordinary);
+                self.refuse(error.message());
+                return Ok(());
+            }
         }
         let queued = self.queue.front_mut().ok_or(Failure::Identity)?;
         if queued.command != *command || queued.source != Some(pane) {
             return Err(Failure::Identity.into());
         }
-        queued.program = Some(program);
+        queued.cwd = Some(state.cwd.clone());
         self.jobs.insert(request, Job::Ordinary);
         Ok(())
     }
@@ -117,7 +118,7 @@ impl Runner {
         if let Ok(protocol::Status::Applied(protocol::Outcome::Workspace(
             workspace::Outcome::Changed(change),
         ))) = &reply.result
-            && let Some(Job::Spawn(program)) = self.jobs.get(&reply.request)
+            && let Some(Job::Spawn(cwd)) = self.jobs.get(&reply.request)
         {
             let panes = change
                 .created
@@ -132,7 +133,7 @@ impl Runner {
             }
             self.launches
                 .extend(change.created.iter().filter_map(|target| match target {
-                    Target::Pane(id) => Some((*id, program.clone())),
+                    Target::Pane(id) => Some((*id, cwd.clone())),
                     _ => None,
                 }));
         }

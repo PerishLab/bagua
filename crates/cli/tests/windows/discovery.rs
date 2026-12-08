@@ -106,6 +106,7 @@ fn awareness() {
     let socket = home.path().join("bagua").join("runtime").join("host.sock");
     let (_login, mut peer) = super::job::session(home.path(), Size::new(120, 30).unwrap());
     peer.until("control");
+    settle(&mut peer, &socket, 1);
     let expected = fs::canonicalize(socket.parent().unwrap())
         .unwrap()
         .join("host.sock");
@@ -122,36 +123,13 @@ fn awareness() {
     peer.send(format!("& '{exe}' --no-config --json list\r").as_bytes());
     peer.until("\"name\":\"work\"");
     peer.send(b"\x07-");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while peer::catalog(&socket)
-        .sessions()
-        .flat_map(|session| session.windows())
-        .map(|window| window.panes().count())
-        .sum::<usize>()
-        != 2
-    {
-        assert!(Instant::now() < deadline);
-        peer.pump();
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    settle(&mut peer, &socket, 2);
     peer.send(
         b"Write-Output \"P2=$($env:BAGUA_SOCKET)|$($env:BAGUA_SESSION)|$($env:BAGUA_WINDOW)|$($env:BAGUA_PANE)\"\r",
     );
     peer.until(&format!("P2={expected}|1|2|4"));
     peer.send(b"\x07=");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while peer::catalog(&socket)
-        .sessions()
-        .next()
-        .unwrap()
-        .windows()
-        .count()
-        != 2
-    {
-        assert!(Instant::now() < deadline);
-        peer.pump();
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    settle(&mut peer, &socket, 3);
     peer.send(
         b"Write-Output \"P3=$($env:BAGUA_SOCKET)|$($env:BAGUA_SESSION)|$($env:BAGUA_WINDOW)|$($env:BAGUA_PANE)\"\r",
     );
@@ -159,4 +137,30 @@ fn awareness() {
     peer.send(b"\x07d");
     assert_eq!(peer.finish(), 0);
     peer::shutdown(&socket);
+}
+
+fn settle(peer: &mut peer::Peer, socket: &Path, panes: usize) {
+    let deadline = Instant::now() + Duration::from_secs(45);
+    loop {
+        let running = peer::catalog(socket)
+            .sessions()
+            .flat_map(|session| session.windows())
+            .flat_map(|window| window.panes())
+            .filter(|pane| pane.state() == workspace::State::Running)
+            .count();
+        let screen = peer.text();
+        let prompt = if panes == 2 {
+            screen
+                .split_once("--------")
+                .is_some_and(|(_, rest)| rest.contains("PS ") && rest.contains(">"))
+        } else {
+            !screen.contains("--------") && screen.contains("PS ") && screen.contains(">")
+        };
+        if running == panes && prompt {
+            return;
+        }
+        assert!(Instant::now() < deadline, "screen: {screen}");
+        peer.pump();
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }

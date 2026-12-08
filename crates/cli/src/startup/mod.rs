@@ -27,7 +27,7 @@ pub(crate) struct Invocation {
     pub executable: PathBuf,
     pub image: protocol::wire::Image,
     pub environment: Environment,
-    pub shell: protocol::wire::Program,
+    pub shell: Option<protocol::wire::Program>,
 }
 
 #[locus::trace(with = crate::observation::view())]

@@ -13,23 +13,21 @@ use std::{
     time::Duration,
 };
 
+pub(crate) use launch::directory;
+
 pub(crate) fn verify(program: &protocol::wire::Program) -> Result<(), Error> {
     launch::check(program)
-}
-
-pub(crate) fn shell(
-    environment: &std::collections::BTreeMap<String, String>,
-) -> (String, Vec<String>) {
-    runtime::shell(environment)
 }
 
 pub(crate) fn strip(path: PathBuf) -> PathBuf {
     runtime::strip(path)
 }
 
-pub(crate) fn reserved(key: &str) -> bool {
-    runtime::reserved(key)
-}
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+pub(crate) use runtime::sanitize;
 
 pub(crate) struct Loaded {
     path: Option<PathBuf>,
@@ -79,6 +77,11 @@ pub(crate) fn validate(args: &Options) -> Result<(), Error> {
                 return Err(protocol::Failure::Workspace(workspace::Failure::Name).into());
             }
             launch(data)?;
+            if data.executable.is_none() && data.cwd.as_deref().is_some_and(|cwd| !directory(cwd)) {
+                return Err(Error::config(
+                    "interactive default cwd: expected a bounded absolute path",
+                ));
+            }
         }
         crate::options::Action::Open { launch: data }
         | crate::options::Action::Connect { launch: data, .. } => {
@@ -227,6 +230,30 @@ impl Loaded {
         &self.config.workspace
     }
 
+    pub fn shell(
+        &self,
+        environment: std::collections::BTreeMap<String, String>,
+        cwd: String,
+    ) -> protocol::wire::Program {
+        let (executable, arguments, cwd) = match &self.config.shell {
+            Some(shell) => (
+                shell.executable.clone(),
+                shell.arguments.clone(),
+                shell.cwd.clone().unwrap_or(cwd),
+            ),
+            None => {
+                let (executable, arguments) = runtime::shell(&environment);
+                (executable, arguments, cwd)
+            }
+        };
+        protocol::wire::Program {
+            executable,
+            arguments,
+            cwd,
+            environment,
+        }
+    }
+
     pub fn program(&self) -> Option<&protocol::wire::Program> {
         self.config.program.as_ref()
     }
@@ -265,7 +292,7 @@ impl Loaded {
         startup.status = self.config.status.clone();
         if startup != self.config {
             return Err(Error::config(
-                "host/program/history/workspace/locus changes require a new invocation; running host and programs were not changed",
+                "host/shell/program/history/workspace/locus changes require a new invocation; running host and programs were not changed",
             ));
         }
         *self = next;

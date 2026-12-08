@@ -151,11 +151,6 @@ impl Upgrader<'_> {
         session: &mut Session,
         snapshot: &workspace::Snapshot,
     ) -> Result<usize, Error> {
-        let base = self
-            .config
-            .program()
-            .cloned()
-            .unwrap_or_else(|| self.invocation.shell.clone());
         let mut count = 0usize;
         for item in snapshot.sessions() {
             let pending: Vec<workspace::Id> = item
@@ -169,11 +164,17 @@ impl Upgrader<'_> {
             }
             session.join(item.id().value(), true)?;
             for pane in pending {
-                let program = Program {
-                    cwd: String::new(),
-                    ..base.clone()
+                let command = match self.config.program() {
+                    Some(base) => Command::Start {
+                        pane,
+                        program: Program {
+                            cwd: String::new(),
+                            ..base.clone()
+                        },
+                    },
+                    None => Command::Shell { pane, cwd: None },
                 };
-                session.call(Command::Start { pane, program }, false)?;
+                session.call(command, false)?;
                 count += 1;
             }
             let _ = session.call(Command::Workspace(Operation::Detach(item.id())), false);
