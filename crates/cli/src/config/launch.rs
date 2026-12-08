@@ -27,6 +27,25 @@ pub(super) fn apply(args: &mut Options, program: &Option<Program>) {
     }
 }
 
+pub(super) fn shell(shell: &bagua::config::Shell) -> Result<(), Error> {
+    if !Path::new(&shell.executable).is_absolute() || shell.executable.contains('\0') {
+        return Err(Error::config("shell.executable: expected an absolute path"));
+    }
+    if shell.cwd.as_ref().is_some_and(|cwd| !directory(cwd)) {
+        return Err(Error::config("shell.cwd: expected a bounded absolute path"));
+    }
+    if shell.arguments.len() > 256 || shell.arguments.iter().any(|value| value.contains('\0')) {
+        return Err(Error::config(
+            "shell.args: expected at most 256 NUL-free arguments",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn directory(cwd: &str) -> bool {
+    cwd.len() <= 4096 && !cwd.contains('\0') && Path::new(cwd).is_absolute()
+}
+
 pub(super) fn check(program: &Program) -> Result<(), Error> {
     if !Path::new(&program.executable).is_absolute() || !Path::new(&program.cwd).is_absolute() {
         return Err(Error::config(

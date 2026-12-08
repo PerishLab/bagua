@@ -20,6 +20,8 @@ pub struct Saved {
     pub header: bool,
     pub edge: Edge,
     pub sizing: Sizing,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     pub windows: Vec<Panel>,
 }
 
@@ -68,8 +70,8 @@ impl Manifest {
         leaves: &BTreeMap<Id, Leaf>,
     ) -> Self {
         let sessions = world
-            .snapshot()
-            .sessions()
+            .sessions
+            .values()
             .map(|session| save(session, leaves))
             .collect();
         Self {
@@ -195,6 +197,7 @@ fn save(session: &Session, leaves: &BTreeMap<Id, Leaf>) -> Saved {
         header: session.header(),
         edge: session.edge(),
         sizing: session.sizing(),
+        origin: session.origin.clone(),
         windows,
     }
 }

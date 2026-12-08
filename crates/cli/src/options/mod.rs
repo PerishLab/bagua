@@ -246,6 +246,7 @@ pub(crate) enum Action {
         restart: bool,
         #[arg(
             long = "resume-auto",
+            visible_alias = "resume",
             requires = "restart",
             help = "Automatically launch default shell in restored pending panes"
         )]

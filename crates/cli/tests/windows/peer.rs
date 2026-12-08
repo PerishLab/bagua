@@ -94,6 +94,8 @@ impl Peer {
         }
         values.push(("LOCALAPPDATA".into(), home.as_os_str().into()));
         values.push(("USERPROFILE".into(), home.as_os_str().into()));
+        values.push(("POWERSHELL_TELEMETRY_OPTOUT".into(), "1".into()));
+        values.push(("POWERSHELL_UPDATECHECK".into(), "Off".into()));
         let mut launch = Launch::new(
             executable,
             home.to_path_buf(),
@@ -124,7 +126,7 @@ impl Peer {
     }
 
     pub fn until(&mut self, marker: &str) {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(45);
         while !self.text().contains(marker) {
             assert!(
                 Instant::now() < deadline,

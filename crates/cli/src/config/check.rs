@@ -60,6 +60,9 @@ pub(super) fn check(config: &bagua::config::Config) -> Result<(client::Keys, Dur
             "host.providers: expected bounded named Linux providers with absolute executables and fixed arguments",
         ));
     }
+    if let Some(shell) = &config.shell {
+        super::launch::shell(shell)?;
+    }
     if let Some(program) = &config.program {
         super::launch::check(program)?;
     }

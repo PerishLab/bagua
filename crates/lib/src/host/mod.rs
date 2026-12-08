@@ -52,6 +52,8 @@ pub struct Host {
     isolated: bool,
     draining: bool,
     saved: BTreeMap<Id, String>,
+    shell: Option<protocol::wire::Program>,
+    launch: bool,
     history: crate::config::History,
     identity: Option<protocol::wire::Image>,
     socket: Option<std::path::PathBuf>,
@@ -86,6 +88,11 @@ impl Host {
         host.instance = scope;
         host.witness = Some(protocol::wire::Witness::current(env!("CARGO_PKG_VERSION")));
         Ok(host.isolated(client::isolated()?))
+    }
+
+    pub fn baseline(&mut self, program: protocol::wire::Program, launch: bool) {
+        self.shell = Some(program);
+        self.launch = launch;
     }
 
     pub fn isolated(mut self, value: bool) -> Self {

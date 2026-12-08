@@ -46,6 +46,10 @@ pub enum Command {
         pane: Id,
         program: crate::wire::Program,
     },
+    Shell {
+        pane: Id,
+        cwd: Option<String>,
+    },
     Inspect(Id),
     Describe(Id),
     History {

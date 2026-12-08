@@ -26,7 +26,9 @@ impl Greeting {
                 }),
                 ..
             } if matches!((version, schema, min),
-                (10, 0x6261_6775_615f_000a, 10) | (11, 0x6261_6775_615f_000b, 11))
+                (10, 0x6261_6775_615f_000a, 10)
+                | (11, 0x6261_6775_615f_000b, 11)
+                | (12, 0x6261_6775_615f_000c, 12))
         )
     }
 }
@@ -66,6 +68,7 @@ mod checks {
     fn witnesses() {
         witness(10, 0x6261_6775_615f_000a);
         witness(11, 0x6261_6775_615f_000b);
+        witness(12, 0x6261_6775_615f_000c);
     }
 
     fn witness(version: u16, schema: u64) {

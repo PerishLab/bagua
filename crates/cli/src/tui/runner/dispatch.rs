@@ -5,8 +5,17 @@ impl Runner {
         if self.jobs.len() >= 16 {
             return Ok(());
         }
-        if let Some((pane, program)) = self.launches.front().cloned() {
-            if self.submit(Command::Start { pane, program }, Job::Start(pane))? {
+        if let Some((pane, cwd)) = self.launches.front().cloned() {
+            let command = match self.program.clone() {
+                Some(mut program) => {
+                    if let Some(cwd) = cwd {
+                        program.cwd = cwd;
+                    }
+                    Command::Start { pane, program }
+                }
+                None => Command::Shell { pane, cwd },
+            };
+            if self.submit(command, Job::Start(pane))? {
                 self.launches.pop_front();
             }
             return Ok(());

@@ -60,6 +60,10 @@ impl Service {
         self.host.providers(config);
     }
 
+    pub fn shell(&mut self, program: protocol::wire::Program, launch: bool) {
+        self.host.baseline(program, launch);
+    }
+
     pub fn keeper(&mut self, executable: std::path::PathBuf) {
         self.host.keeper(executable);
     }

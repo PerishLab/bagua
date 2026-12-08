@@ -28,6 +28,7 @@ pub struct Config {
     #[cascade(section)]
     pub status: Status,
     pub program: Option<Program>,
+    pub shell: Option<Shell>,
     pub locus: Option<serde_json::Value>,
 }
 
@@ -45,9 +46,19 @@ impl Default for Config {
             header: Header::default(),
             status: Status::default(),
             program: None,
+            shell: None,
             locus: None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shell {
+    pub executable: String,
+    #[serde(default, rename = "args")]
+    pub arguments: Vec<String>,
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Cascade)]

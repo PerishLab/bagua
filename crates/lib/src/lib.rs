@@ -21,6 +21,7 @@ pub fn dispatch(request: Request) -> Result<Profile, Failure> {
         | Command::Status
         | Command::Drain { .. }
         | Command::Start { .. }
+        | Command::Shell { .. }
         | Command::Inspect(_)
         | Command::Describe(_)
         | Command::History { .. }
@@ -56,6 +57,7 @@ fn apply(
         | Command::Status
         | Command::Drain { .. }
         | Command::Start { .. }
+        | Command::Shell { .. }
         | Command::Inspect(_)
         | Command::Describe(_)
         | Command::History { .. }

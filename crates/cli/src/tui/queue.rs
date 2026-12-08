@@ -5,7 +5,7 @@ use protocol::Command;
 pub(super) struct Queued {
     pub command: Command,
     pub source: Option<workspace::Id>,
-    pub program: Option<protocol::wire::Program>,
+    pub cwd: Option<String>,
 }
 
 impl Runner {
@@ -35,7 +35,7 @@ impl Runner {
         self.queue.push_back(Queued {
             command,
             source,
-            program: None,
+            cwd: None,
         });
         true
     }

@@ -37,12 +37,11 @@ enum Job {
         at: Instant,
         received: bool,
     },
-    Spawn(Program),
+    Spawn(Option<String>),
     Start(Id),
     Resolve {
         pane: Id,
         command: Command,
-        program: Program,
     },
     Inspect(Id),
 }
@@ -54,7 +53,7 @@ pub(super) struct Runner {
     next: u64,
     program: Option<Program>,
     jobs: BTreeMap<u64, Job>,
-    launches: VecDeque<(Id, Program)>,
+    launches: VecDeque<(Id, Option<String>)>,
     leader: bool,
     intents: VecDeque<routing::Deferred>,
     routing: routing::Routing,
@@ -72,6 +71,7 @@ pub(super) struct Runner {
     pub(super) config: crate::config::Loaded,
     browser: input::Browser,
     endpoint: Option<std::path::PathBuf>,
+    image: Option<protocol::wire::Image>,
     restarting: bool,
 }
 
@@ -102,6 +102,7 @@ impl Runner {
             config: crate::config::Loaded::disabled(),
             browser: input::Browser::default(),
             endpoint: None,
+            image: None,
             restarting: false,
         }
     }

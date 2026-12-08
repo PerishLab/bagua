@@ -25,8 +25,20 @@ impl World {
     pub fn session(&self, id: Id) -> Option<&Session> {
         self.sessions.get(&id)
     }
+    pub fn origin(&self, session: Id) -> Option<&str> {
+        self.session(session)?.origin.as_deref()
+    }
+    pub fn anchor(&mut self, session: Id, cwd: String) -> Result<(), Failure> {
+        let session = self.sessions.get_mut(&session).ok_or(Failure::Missing)?;
+        session.origin.get_or_insert(cwd);
+        Ok(())
+    }
     pub fn snapshot(&self) -> Snapshot {
-        Snapshot::new(self.revision, self.sessions.values().cloned().collect())
+        let sessions = self.sessions.values().cloned().map(|mut session| {
+            session.origin = None;
+            session
+        });
+        Snapshot::new(self.revision, sessions.collect())
     }
 
     pub fn create(&mut self, geometry: Geometry) -> Result<Creation, Failure> {

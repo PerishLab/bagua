@@ -3,6 +3,7 @@ use bagua::ipc::Connection;
 use protocol::wire::Message;
 use pty::Size;
 use std::{
+    fs,
     path::Path,
     process::{Command as Exec, Output},
     time::{Duration, Instant},
@@ -18,21 +19,26 @@ fn upgrade() {
     first.send(b"$saved = 777; Write-Output ($saved + 1)\r");
     first.until("778");
     let before = instance(&socket);
-    first.send(b"\x07d");
-    assert_eq!(first.finish(), 0);
 
     let mut shell = peer::Peer::launch(home.path(), peer::comspec().into(), &["/D", "/Q"], size);
     let _permit = job::permit(shell.id());
     let exe = env!("CARGO_BIN_EXE_bagua");
+    let replacement = home.path().join("bagua-replacement.exe");
+    fs::copy(exe, &replacement).unwrap();
     shell.send(
         format!(
-            "\"{exe}\" --no-config --socket \"{}\" upgrade & exit\r",
+            "\"{}\" --no-config --socket \"{}\" upgrade & exit\r",
+            replacement.display(),
             socket.display()
         )
         .as_bytes(),
     );
     shell.until("Host restarted; restored 1 session(s)");
     assert_eq!(shell.finish(), 0);
+    first.until("Reconnected as Observer");
+    first.until("[host-drift]");
+    first.send(b"\x07d");
+    assert_eq!(first.finish(), 0);
 
     let status = Exec::new(exe)
         .args(["--no-config", "--socket"])

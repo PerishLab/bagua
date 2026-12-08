@@ -144,7 +144,7 @@ fn order() {
     let request = wire.take().unwrap();
     assert_eq!(request.id, 2);
     assert_eq!(request.command, first);
-    assert!(matches!(runner.jobs.get(&2), Some(Job::Spawn(program)) if program.cwd == "/tmp"));
+    assert!(matches!(runner.jobs.get(&2), Some(Job::Spawn(Some(cwd))) if cwd == "/tmp"));
     runner.pending().unwrap();
     runner.channel.flush().unwrap();
     assert_eq!(

@@ -122,6 +122,9 @@ pub(crate) fn run(
         bagua::ipc::Service::identified(path, config.history(), Some(invocation.image))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     service.providers(config.host());
+    if let Some(shell) = &invocation.shell {
+        service.shell(shell.clone(), config.workspace().cwd == "launch");
+    }
     service.keeper(invocation.executable.clone());
     crate::observation::host(&mut service, context.as_ref());
     crate::observation::event::Scope(context.as_ref())
