@@ -91,6 +91,61 @@ fn paint(text: &str, bar: &str) -> Paint {
 }
 
 #[test]
+fn chunks() {
+    let mut output = Output::default();
+    let mut frame = paint("A", "X");
+    frame.rows[0].push_str(&"A".repeat(131_072));
+    let expected = frame.render(None);
+    assert!(expected.len() > 131_072);
+    assert!(!output.pending());
+    assert!(output.copy(&Copy(b"copy".to_vec())));
+    assert!(output.pending());
+    output.present(frame).unwrap();
+
+    let mut bytes = Vec::new();
+    output.flush(&mut bytes).unwrap();
+    assert!(!output.pending());
+    assert_eq!(&bytes[..4], b"copy");
+    assert_eq!(&bytes[4..], expected);
+    assert!(bytes.ends_with(b"\x1b[?2026l"));
+    assert!(output.baseline.is_some());
+    assert_eq!(output.metrics().frames, 1);
+    assert_eq!(output.metrics().bytes, bytes.len() as u64);
+    assert_eq!(output.metrics().splits, 2);
+    assert_eq!(output.metrics().flush.samples, 1);
+}
+
+#[test]
+fn partial() {
+    let mut output = Output::default();
+    let original = paint("A", "X");
+    let frame = paint("B", "X");
+    let expected = frame.render(Some(&original));
+    output.present(original.clone()).unwrap();
+    output.flush(&mut Vec::new()).unwrap();
+    output.present(frame.clone()).unwrap();
+
+    let mut writer = Slow {
+        bytes: Vec::new(),
+        blocked: true,
+    };
+    output.flush(&mut writer).unwrap();
+    assert_eq!(writer.bytes, &expected[..1]);
+    assert!(output.pending());
+    assert_eq!(output.active.as_ref().unwrap().offset, 1);
+    assert_eq!(output.baseline.as_ref().unwrap().rows, original.rows);
+    assert_eq!(output.metrics().frames, 1);
+
+    assert!(output.copy(&Copy(b"copy".to_vec())));
+    output.flush(&mut writer.bytes).unwrap();
+    assert!(!output.pending());
+    assert_eq!(&writer.bytes[..expected.len()], expected);
+    assert_eq!(&writer.bytes[expected.len()..], b"copy");
+    assert_eq!(output.baseline.as_ref().unwrap().rows, frame.rows);
+    assert_eq!(output.metrics().frames, 2);
+}
+
+#[test]
 fn baseline() {
     let mut output = Output::default();
     let mut writer = Slow::default();

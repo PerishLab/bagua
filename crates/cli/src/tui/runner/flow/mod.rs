@@ -160,10 +160,13 @@ impl Runner {
         {
             return None;
         }
-        if !self.app.controller() {
+        if !self.idle() || self.leader || !self.app.controller() {
             return None;
         }
         let pane = self.app.pending()?;
+        if self.started.contains(&pane) {
+            return None;
+        }
         Some(match self.program.clone() {
             Some(program) => Command::Start {
                 pane,
@@ -181,7 +184,7 @@ impl Runner {
         mouse: crossterm::event::MouseEvent,
     ) -> Result<Result<Vec<Command>, Failure>, Error> {
         self.drain()?;
-        if !(self.fenced() || self.recovery.is_some() || !self.intents.is_empty()) {
+        if self.idle() {
             return Ok(self.app.mouse(mouse));
         }
         self.app.cancel();

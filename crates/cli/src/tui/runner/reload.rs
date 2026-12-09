@@ -56,6 +56,7 @@ impl Runner {
         let name = self.app.name();
         let target = self.app.target();
         self.jobs.clear();
+        self.started.clear();
         self.launches.clear();
         self.intents.clear();
         self.staged = 0;

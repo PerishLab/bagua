@@ -1,6 +1,7 @@
 mod decor;
 mod gating;
 mod recovery;
+mod staging;
 use super::*;
 use bagua::ipc::Connection;
 use protocol::wire::{Decoder, Foreground, REQUEST};

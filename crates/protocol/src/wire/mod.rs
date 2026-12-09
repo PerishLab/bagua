@@ -5,6 +5,7 @@ mod image;
 pub mod keeper;
 pub mod mount;
 mod screen;
+mod telemetry;
 mod upgrade;
 
 use crate::{Failure, Reply};
@@ -15,6 +16,7 @@ pub use image::Image;
 pub use screen::Screen;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+pub use telemetry::{Engine, Histogram, Ipc, Loop, Pty, Telemetry};
 pub use upgrade::{Diagnostics, Lifecycle, Policy, SCHEMA, Upgrade, Witness};
 use workspace::Id;
 

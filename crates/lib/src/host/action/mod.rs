@@ -162,6 +162,7 @@ impl Host {
             panes: self.panes.len() as u32,
             draining: self.draining,
             isolated: self.isolated,
+            telemetry: None,
         };
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(actor, Message::Status { request, state })?;
