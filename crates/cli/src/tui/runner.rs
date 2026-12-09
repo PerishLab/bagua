@@ -215,7 +215,8 @@ impl Runner {
             if self.leaving.is_some() && self.settled() {
                 break;
             }
-            let ready = incoming || input || self.next != sequence;
+            let progressed = incoming || input || self.next != sequence;
+            let ready = progressed || self.buffered(Instant::now());
             let closed = self.leaving.is_none() && self.app.done();
             let copying = self.app.copying().is_some() && !terminal.writing();
             if !ready && !closed && !copying {

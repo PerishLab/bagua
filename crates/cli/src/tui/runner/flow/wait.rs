@@ -1,14 +1,22 @@
 use super::super::*;
 
 impl Runner {
+    pub(in crate::tui::runner) fn accepting(&self) -> bool {
+        let room = self.intents.len() < 64 && self.staged <= 65_536 - terminal::CHUNK;
+        self.leaving.is_none() && room
+    }
+
+    pub(in crate::tui::runner) fn buffered(&self, now: Instant) -> bool {
+        let clear = self.recovery.is_none() && !self.suspended && !self.fenced();
+        let intents = !self.intents.is_empty() && clear;
+        let keyboard = self.accepting() && self.keyboard.ready(now);
+        intents || keyboard
+    }
+
     fn deadline(&self, presentation: &Presentation) -> Option<Duration> {
         let now = Instant::now();
         let paint = (self.app.dirty() && !self.suspended).then(|| now + self.cadence(presentation));
-        let keyboard = (self.leaving.is_none()
-            && self.intents.len() < 64
-            && self.staged <= 65_536 - terminal::CHUNK)
-            .then(|| self.keyboard.deadline())
-            .flatten();
+        let keyboard = self.accepting().then(|| self.keyboard.deadline()).flatten();
         self.app
             .deadline()
             .into_iter()
@@ -41,7 +49,7 @@ impl Runner {
             PollFd::from_borrowed_fd(terminal.resize(), PollFlags::IN),
         ];
         let mut tty = PollFlags::empty();
-        if self.leaving.is_none() {
+        if self.accepting() && self.keyboard.room() > 0 {
             tty |= PollFlags::IN;
         }
         if terminal.writing() {
@@ -62,7 +70,7 @@ impl Runner {
         signals: &crate::serve::Signals,
     ) -> Result<(), Error> {
         let mut sources = vec![signals.wake()];
-        if self.leaving.is_none() {
+        if self.accepting() && self.keyboard.room() > 0 {
             if terminal.ready() {
                 return Ok(());
             }
