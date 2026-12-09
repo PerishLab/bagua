@@ -168,3 +168,30 @@ fn parameters() {
         assert!(engine.epoch() > epoch);
     }
 }
+
+#[test]
+fn bounce() {
+    let short = Extent::new(16, 4).unwrap();
+    let tall = Extent::new(16, 8).unwrap();
+    let mut engine = Engine::new(short, 40).unwrap();
+    for index in 0..10 {
+        engine
+            .feed(format!("scroll-{index}\r\n").as_bytes())
+            .unwrap();
+    }
+    engine.feed(b"\x1b[2J\x1b[Htop\r\nmiddle").unwrap();
+    let before = engine.history().count();
+
+    engine.resize(tall).unwrap();
+    let grown = engine.snapshot();
+    assert_eq!(grown.cell(Point { x: 0, y: 0 }).unwrap().text, "t");
+    assert_eq!(grown.cell(Point { x: 0, y: 1 }).unwrap().text, "m");
+    assert_eq!(grown.cursor().position, Point { x: 6, y: 1 });
+
+    engine.resize(short).unwrap();
+    let restored = engine.snapshot();
+    assert_eq!(restored.cell(Point { x: 0, y: 0 }).unwrap().text, "t");
+    assert_eq!(restored.cell(Point { x: 0, y: 1 }).unwrap().text, "m");
+    assert_eq!(restored.cursor().position, Point { x: 6, y: 1 });
+    assert_eq!(engine.history().count(), before);
+}

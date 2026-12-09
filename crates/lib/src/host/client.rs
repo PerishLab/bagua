@@ -2,7 +2,10 @@ use protocol::{
     Failure, Subscriptions,
     wire::{self, Message},
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+};
 use terminal::Revision;
 use workspace::Id;
 
@@ -16,13 +19,14 @@ pub(super) struct Client {
     pub watches: Subscriptions,
     pub wanted: BTreeMap<Id, u64>,
     pub seen: BTreeMap<Id, Revision>,
+    pub observed: BTreeMap<Id, Message>,
     pub cursor: Option<Id>,
     pub catalog: u64,
     pub catalogue: bool,
     pub history: Option<(u64, Id, wire::Read)>,
-    queue: VecDeque<Vec<u8>>,
+    queue: VecDeque<Arc<[u8]>>,
     bytes: usize,
-    writing: Option<(Vec<u8>, usize)>,
+    writing: Option<(Arc<[u8]>, usize)>,
     quota: u8,
 }
 
@@ -35,6 +39,7 @@ impl Client {
             watches: Subscriptions::default(),
             wanted: BTreeMap::new(),
             seen: BTreeMap::new(),
+            observed: BTreeMap::new(),
             cursor: None,
             catalog: 0,
             catalogue: false,
@@ -78,8 +83,17 @@ impl Client {
             return Err(Failure::Capacity);
         }
         self.bytes += bytes.len();
-        self.queue.push_back(bytes);
+        self.queue.push_back(Arc::from(bytes));
         Ok(())
+    }
+
+    pub fn raw(&mut self, bytes: Arc<[u8]>) -> bool {
+        if !self.available() {
+            return false;
+        }
+        self.writing = Some((bytes, 0));
+        self.quota = 0;
+        true
     }
 
     pub fn present(&mut self, message: Message) -> Result<bool, Failure> {
@@ -87,9 +101,7 @@ impl Client {
             return Ok(false);
         }
         let bytes = wire::encode(&message, wire::FRAME)?;
-        self.writing = Some((bytes, 0));
-        self.quota = 0;
-        Ok(true)
+        Ok(self.raw(Arc::from(bytes)))
     }
 
     pub fn idle(&self) -> bool {

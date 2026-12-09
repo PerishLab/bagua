@@ -110,11 +110,21 @@ impl Runner {
         self.commands(commands)
     }
 
+    pub(super) fn vertical(&self) -> bool {
+        self.app.session().is_some_and(|session| {
+            let columns = session
+                .viewport(self.app.actor())
+                .unwrap_or(session.geometry())
+                .columns();
+            columns == self.app.geometry().columns()
+        })
+    }
+
     pub(super) fn sizing(&mut self) -> Result<(), Error> {
         let Some(resize) = self.resized else {
             return Ok(());
         };
-        if resize.at.elapsed() < refresh::SETTLE {
+        if resize.at.elapsed() < refresh::settle(self.vertical()) {
             return Ok(());
         }
         self.resized = None;
@@ -144,13 +154,33 @@ impl Runner {
         self.app.resize(extent);
     }
 
+    fn synced(&self) -> bool {
+        let settled = self
+            .watermark
+            .is_none_or(|rev| self.app.revision().is_some_and(|cur| cur >= rev));
+        settled
+            && self.queue.is_empty()
+            && !self.jobs.values().any(|job| matches!(job, Job::Resize))
+    }
+
     pub(super) fn report(&mut self) -> Result<(), Error> {
         if self.suspended {
             return Ok(());
         }
+        let geometry = self.app.geometry();
+        let actor = self.app.actor();
+        if self.idle()
+            && self.synced()
+            && self
+                .app
+                .session()
+                .is_some_and(|session| session.viewport(actor) == Some(geometry))
+        {
+            return Ok(());
+        }
         self.commands(Ok(vec![Command::Workspace(Operation::Resize {
             session: self.app.target(),
-            geometry: self.app.geometry(),
+            geometry,
         })]))
     }
 

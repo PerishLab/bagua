@@ -149,3 +149,144 @@ fn quantiles() {
     value["unexpected"] = true.into();
     assert!(serde_json::from_value::<wire::Histogram>(value).is_err());
 }
+
+#[test]
+fn binary() {
+    let pane = workspace::Id::new(3).unwrap();
+    let extent = terminal::Extent::new(80, 24).unwrap();
+    let mut engine = terminal::Engine::new(extent, 64).unwrap();
+    engine
+        .feed(b"\x1b[1;38;5;42;48;2;10;20;30mhello\x1b[0m \xe4\xb8\xad\xe6\x96\x87 ")
+        .unwrap();
+    engine
+        .feed(b"\x1b]8;;https://example.com/path\x07link\x1b]8;;\x07")
+        .unwrap();
+    let base = wire::Screen::from(&engine.snapshot());
+    let full = wire::Message::Screen {
+        pane,
+        state: base.clone(),
+    };
+    let encoded = wire::encode(&full, wire::FRAME).unwrap();
+    assert_eq!(encoded[4], wire::MAGIC);
+    assert!(encoded.len() < 4096);
+    assert_eq!(wire::unpack::<wire::Message>(&encoded[4..]).unwrap(), full);
+
+    let legacy = wire::legacy(&full, wire::FRAME).unwrap();
+    assert_ne!(legacy[4], wire::MAGIC);
+    assert_eq!(wire::unpack::<wire::Message>(&legacy[4..]).unwrap(), full);
+
+    engine.settle();
+    engine.feed(b"z").unwrap();
+    let next = engine.snapshot();
+    let (start, end) = engine.dirty(0).unwrap();
+    let cells = (start..end)
+        .map(|x| next.cell(terminal::Point { x, y: 0 }).unwrap())
+        .collect();
+    let patch = wire::Patch {
+        bytes: 64,
+        unsupported: 0,
+        bells: 0,
+        base: base.revision,
+        revision: next.revision(),
+        extent,
+        cursor: next.cursor(),
+        modes: next.modes(),
+        wrapped: (0..extent.height()).map(|y| next.wrapped(y)).collect(),
+        rows: vec![wire::Span {
+            row: 0,
+            start,
+            cells,
+        }],
+    };
+    let delta = wire::Message::Patch {
+        pane,
+        state: patch.clone(),
+    };
+    let compact = wire::encode(&delta, wire::FRAME).unwrap();
+    assert!(compact.len() < 200);
+    assert_eq!(wire::unpack::<wire::Message>(&compact[4..]).unwrap(), delta);
+    let merged = patch.apply(&base).unwrap();
+    let mut expected = wire::Screen::from(&next);
+    expected.bytes = 64;
+    assert_eq!(merged, expected);
+
+    for cut in 0..compact.len() - 4 {
+        assert_eq!(
+            wire::unpack::<wire::Message>(&compact[4..4 + cut]),
+            Err(Failure::Payload)
+        );
+    }
+}
+
+#[test]
+fn envelopes() {
+    let pane = workspace::Id::new(5).unwrap();
+    let session = workspace::Id::new(1).unwrap();
+    let geometry = workspace::Geometry::new(120, 40).unwrap();
+    let scope = wire::Scope {
+        host: [7; 16],
+        pane,
+        epoch: 9,
+    };
+    let requests = [
+        Request::new(Command::Send {
+            pane,
+            input: protocol::Input::Text("abc".into()),
+        }),
+        Request::new(Command::Send {
+            pane,
+            input: protocol::Input::Paste("line1\nline2".into()),
+        }),
+        Request::new(Command::Send {
+            pane,
+            input: protocol::Input::Key(terminal::Key::Modified {
+                code: 97,
+                modifiers: terminal::Modifiers {
+                    shift: true,
+                    alt: false,
+                    control: true,
+                },
+            }),
+        }),
+        Request::new(Command::Send {
+            pane,
+            input: protocol::Input::Mouse(terminal::Mouse {
+                position: terminal::Point { x: 4, y: 9 },
+                action: terminal::Action::Wheel(terminal::Direction::Up),
+                modifiers: terminal::Modifiers::default(),
+            }),
+        }),
+        Request::new(Command::History {
+            pane,
+            read: wire::Read {
+                ticket: 3,
+                back: 12,
+                scope: Some(scope),
+                top: Some(44),
+                column: 2,
+            },
+        }),
+        Request::new(Command::Workspace(workspace::Operation::Resize {
+            session,
+            geometry,
+        })),
+        Request::new(Command::Inspect(pane)),
+        Request::new(Command::Describe(pane)),
+        Request::new(Command::Capabilities),
+        Request::new(Command::Status),
+        Request::new(Command::Shutdown),
+    ];
+    for item in requests {
+        let frame = wire::encode(&item, wire::REQUEST).unwrap();
+        assert_eq!(wire::unpack::<Request>(&frame[4..]).unwrap(), item);
+    }
+
+    let chunk = vec![b'x'; 4096];
+    let output = wire::keeper::Event::Output(chunk.clone());
+    let raw = wire::encode(&output, wire::keeper::LIMIT).unwrap();
+    assert_eq!(raw.len(), chunk.len() + 6);
+    assert_eq!(
+        wire::unpack::<wire::keeper::Event>(&raw[4..]).unwrap(),
+        output
+    );
+}

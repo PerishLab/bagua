@@ -17,13 +17,14 @@ impl Runner {
         let now = Instant::now();
         let paint = (self.app.dirty() && !self.suspended).then(|| now + self.cadence(presentation));
         let keyboard = self.accepting().then(|| self.keyboard.deadline()).flatten();
+        let wait = flow::refresh::settle(self.vertical());
         self.app
             .deadline()
             .into_iter()
             .chain(keyboard)
             .chain(paint)
             .chain(self.activity)
-            .chain(self.resized.map(|resize| resize.at + flow::refresh::SETTLE))
+            .chain(self.resized.map(|resize| resize.at + wait))
             .chain(
                 self.recovery
                     .as_ref()

@@ -33,8 +33,12 @@ impl Connection {
     }
 
     pub fn send(&mut self, request: &Request) -> io::Result<()> {
-        self.stream
-            .write_all(&wire::encode(request, wire::REQUEST).map_err(super::error)?)
+        let frame = if request.version < protocol::VERSION {
+            wire::legacy(request, wire::REQUEST)
+        } else {
+            wire::encode(request, wire::REQUEST)
+        };
+        self.stream.write_all(&frame.map_err(super::error)?)
     }
 
     pub fn receive(&mut self) -> io::Result<Message> {
@@ -46,7 +50,7 @@ impl Connection {
         }
         let mut bytes = vec![0; length];
         self.stream.read_exact(&mut bytes)?;
-        serde_json::from_slice(&bytes).map_err(io::Error::other)
+        wire::unpack(&bytes).map_err(super::error)
     }
 
     pub fn finish(&self) -> io::Result<()> {

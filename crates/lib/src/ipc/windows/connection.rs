@@ -76,7 +76,12 @@ impl Connection {
     }
 
     pub fn send(&mut self, request: &Request) -> io::Result<()> {
-        let bytes = wire::encode(request, wire::REQUEST).map_err(crate::ipc::error)?;
+        let frame = if request.version < protocol::VERSION {
+            wire::legacy(request, wire::REQUEST)
+        } else {
+            wire::encode(request, wire::REQUEST)
+        };
+        let bytes = frame.map_err(crate::ipc::error)?;
         let guard = self
             .handle
             .lock()
@@ -109,7 +114,7 @@ impl Connection {
         }
         let mut bytes = vec![0u8; length];
         self.exact(&mut bytes)?;
-        serde_json::from_slice(&bytes).map_err(io::Error::other)
+        wire::unpack(&bytes).map_err(crate::ipc::error)
     }
 
     pub fn finish(&self) -> io::Result<()> {

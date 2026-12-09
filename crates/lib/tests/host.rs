@@ -165,10 +165,9 @@ fn burst() {
     driver.messages.clear();
     driver.drive();
     assert!(driver.contains("BURSTEND"));
-    assert!(
-        driver
-            .messages
-            .iter()
-            .any(|m| matches!(m, Message::Screen { state, .. } if state.bytes > 4096))
-    );
+    assert!(driver.messages.iter().any(|m| match m {
+        Message::Screen { state, .. } => state.bytes > 4096,
+        Message::Patch { state, .. } => state.bytes > 4096,
+        _ => false,
+    }));
 }

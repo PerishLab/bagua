@@ -75,6 +75,7 @@ pub struct Driver {
     pub host: Host,
     pub actor: Id,
     pub messages: Vec<Message>,
+    screens: BTreeMap<Id, Screen>,
     next: u64,
 }
 
@@ -86,6 +87,7 @@ impl Driver {
             host,
             actor,
             messages: Vec::new(),
+            screens: BTreeMap::new(),
             next: 1,
         }
     }
@@ -127,8 +129,18 @@ impl Driver {
         self.host.tick().unwrap();
         while let Some(bytes) = self.host.output(self.actor) {
             let length = bytes.len();
-            self.messages
-                .push(serde_json::from_slice(&bytes[4..]).unwrap());
+            let message: Message = protocol::wire::unpack(&bytes[4..]).unwrap();
+            match &message {
+                Message::Screen { pane, state } => {
+                    self.screens.insert(*pane, state.clone());
+                }
+                Message::Patch { pane, state } => {
+                    let next = state.apply(&self.screens[pane]).unwrap();
+                    self.screens.insert(*pane, next);
+                }
+                _ => {}
+            }
+            self.messages.push(message);
             self.host.consume(self.actor, length);
         }
     }
@@ -177,8 +189,12 @@ impl Driver {
     }
 
     pub fn contains(&self, value: &str) -> bool {
-        self.messages
-            .iter()
-            .any(|message| matches!(message, Message::Screen { state, .. } if text(state).contains(value)))
+        self.screens
+            .values()
+            .any(|state| text(state).contains(value))
+            || self
+                .messages
+                .iter()
+                .any(|message| matches!(message, Message::Screen { state, .. } if text(state).contains(value)))
     }
 }

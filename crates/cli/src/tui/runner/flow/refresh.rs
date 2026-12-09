@@ -3,6 +3,11 @@ use std::time::{Duration, Instant};
 
 pub(in crate::tui::runner) const FRAME: Duration = Duration::from_millis(16);
 pub(in crate::tui::runner) const SETTLE: Duration = Duration::from_millis(40);
+pub(in crate::tui::runner) const VERTICAL: Duration = Duration::from_millis(180);
+
+pub(in crate::tui::runner) fn settle(vertical: bool) -> Duration {
+    if vertical { VERTICAL } else { SETTLE }
+}
 
 #[derive(Clone, Copy)]
 pub(in crate::tui::runner) struct Resize {

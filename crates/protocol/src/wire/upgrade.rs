@@ -1,7 +1,7 @@
 use super::Telemetry;
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA: u64 = 0x6261_6775_615f_000d;
+pub const SCHEMA: u64 = 0x6261_6775_615f_000e;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

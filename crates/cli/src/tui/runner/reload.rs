@@ -63,6 +63,7 @@ impl Runner {
         self.queue.clear();
         self.bytes = 0;
         self.fence = None;
+        self.watermark = None;
         self.recovery = None;
         self.header = None;
         let size = terminal.size().unwrap_or(self.size);

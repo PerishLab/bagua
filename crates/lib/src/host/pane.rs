@@ -1,7 +1,40 @@
-use protocol::wire::Fault;
-use std::collections::VecDeque;
-use terminal::{Engine, Extent};
+use protocol::{
+    Failure,
+    wire::{self, Fault, Message, Patch, Screen, Span},
+};
+use std::{collections::VecDeque, sync::Arc, time::Instant};
+use terminal::{Engine, Extent, Point, Revision, Snapshot};
 use workspace::Id;
+
+pub(super) struct Baseline {
+    pub revision: Revision,
+    pub extent: Extent,
+    pub alternate: bool,
+    pub links: Vec<String>,
+}
+
+impl Baseline {
+    fn compatible(&self, snapshot: &Snapshot) -> bool {
+        if self.revision >= snapshot.revision() || self.extent != snapshot.extent() {
+            return false;
+        }
+        self.alternate == snapshot.modes().alternate && self.links == snapshot.links()
+    }
+}
+
+pub(super) struct Cached {
+    pub revision: Revision,
+    pub base: Option<Revision>,
+    pub patch: Option<Arc<[u8]>>,
+    pub screen: Option<Arc<[u8]>>,
+}
+
+impl Cached {
+    fn matching(&self, seen: Option<Revision>) -> Option<&Arc<[u8]>> {
+        seen.filter(|value| self.base == Some(*value))?;
+        self.patch.as_ref()
+    }
+}
 
 pub(super) struct Write {
     pub actor: Id,
@@ -23,17 +56,19 @@ pub(super) struct Pane {
     pub encoded: u64,
     pub unsupported: u64,
     pub bells: u64,
-    pub held: Option<std::time::Instant>,
+    pub held: Option<Instant>,
     pub released: bool,
     pub retiring: bool,
     pub reported: bool,
+    pub baseline: Option<Baseline>,
+    pub cached: Option<Cached>,
 }
 
 impl Pane {
-    pub fn new(extent: Extent, history: crate::config::History) -> Result<Self, protocol::Failure> {
+    pub fn new(extent: Extent, history: crate::config::History) -> Result<Self, Failure> {
         Ok(Self {
             engine: Engine::bounded(extent, history.lines, history.bytes)
-                .map_err(|_| protocol::Failure::Payload)?,
+                .map_err(|_| Failure::Payload)?,
             process: None,
             input: VecDeque::new(),
             replies: VecDeque::new(),
@@ -49,6 +84,158 @@ impl Pane {
             released: false,
             retiring: false,
             reported: false,
+            baseline: None,
+            cached: None,
+        })
+    }
+
+    pub fn reset(&mut self) {
+        self.baseline = None;
+        self.cached = None;
+    }
+
+    pub fn prepare(&mut self, id: Id, telemetry: &mut wire::Telemetry) -> Result<(), Failure> {
+        let now = self.engine.revision();
+        if self
+            .cached
+            .as_ref()
+            .is_some_and(|item| item.revision == now)
+        {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let snapshot = self.engine.snapshot();
+        let patch = self.delta(&snapshot);
+        let full = patch.is_none().then(|| self.screen(&snapshot));
+        telemetry
+            .terminal
+            .snapshot
+            .record(super::metrics::micros(started.elapsed()));
+        let started = Instant::now();
+        let (base, patch) = match patch {
+            Some(state) => {
+                let base = state.base;
+                let encoded = wire::encode(&Message::Patch { pane: id, state }, wire::FRAME)?;
+                (Some(base), Some(Arc::from(encoded)))
+            }
+            None => (None, None),
+        };
+        let screen = match full {
+            Some(state) => {
+                let encoded = wire::encode(&Message::Screen { pane: id, state }, wire::FRAME)?;
+                Some(Arc::from(encoded))
+            }
+            None => None,
+        };
+        telemetry
+            .ipc
+            .frame
+            .record(super::metrics::micros(started.elapsed()));
+        self.engine.settle();
+        self.baseline = Some(Baseline {
+            revision: now,
+            extent: snapshot.extent(),
+            alternate: snapshot.modes().alternate,
+            links: snapshot.links(),
+        });
+        self.cached = Some(Cached {
+            revision: now,
+            base,
+            patch,
+            screen,
+        });
+        Ok(())
+    }
+
+    pub fn frame(
+        &mut self,
+        id: Id,
+        seen: Option<Revision>,
+        telemetry: &mut wire::Telemetry,
+    ) -> Result<(Revision, Arc<[u8]>), Failure> {
+        self.prepare(id, telemetry)?;
+        let revision = self.engine.revision();
+        if let Some(patch) = self.cached.as_ref().and_then(|item| item.matching(seen)) {
+            return Ok((revision, Arc::clone(patch)));
+        }
+        if let Some(screen) = self.cached.as_ref().and_then(|item| item.screen.as_ref()) {
+            return Ok((revision, Arc::clone(screen)));
+        }
+        let started = Instant::now();
+        let state = self.screen(&self.engine.snapshot());
+        telemetry
+            .terminal
+            .snapshot
+            .record(super::metrics::micros(started.elapsed()));
+        let started = Instant::now();
+        let encoded: Arc<[u8]> = Arc::from(wire::encode(
+            &Message::Screen { pane: id, state },
+            wire::FRAME,
+        )?);
+        telemetry
+            .ipc
+            .frame
+            .record(super::metrics::micros(started.elapsed()));
+        if let Some(cached) = &mut self.cached {
+            cached.screen = Some(Arc::clone(&encoded));
+        }
+        Ok((revision, encoded))
+    }
+
+    fn screen(&self, snapshot: &Snapshot) -> Screen {
+        let mut state = Screen::from(snapshot);
+        state.bytes = self.bytes;
+        state.unsupported = self.unsupported;
+        state.bells = self.bells;
+        state
+    }
+
+    fn delta(&self, snapshot: &Snapshot) -> Option<Patch> {
+        let base = self.baseline.as_ref()?;
+        if !base.compatible(snapshot) {
+            return None;
+        }
+        let extent = snapshot.extent();
+        let modes = snapshot.modes();
+        let limit = (usize::from(extent.width()) * usize::from(extent.height())) / 2;
+        let mut total = 0usize;
+        let mut dirty = Vec::new();
+        for y in 0..extent.height() {
+            let Some((left, right)) = self.engine.dirty(y) else {
+                continue;
+            };
+            if left >= right {
+                continue;
+            }
+            total += usize::from(right - left);
+            if total > limit {
+                return None;
+            }
+            dirty.push((y, left, right));
+        }
+        let rows = dirty
+            .into_iter()
+            .map(|(y, left, right)| Span {
+                row: y,
+                start: left,
+                cells: (left..right)
+                    .map(|x| snapshot.cell(Point { x, y }).unwrap())
+                    .collect(),
+            })
+            .collect();
+        Some(Patch {
+            bytes: self.bytes,
+            unsupported: self.unsupported,
+            bells: self.bells,
+            base: base.revision,
+            revision: snapshot.revision(),
+            extent,
+            cursor: snapshot.cursor(),
+            modes,
+            wrapped: (0..extent.height())
+                .map(|row| snapshot.wrapped(row))
+                .collect(),
+            rows,
         })
     }
 
@@ -56,15 +243,15 @@ impl Pane {
         !self.eof && !self.retiring && self.replies.len() <= 65_536
     }
 
-    pub fn release(&self) -> Option<std::time::Instant> {
+    pub fn release(&self) -> Option<Instant> {
         self.held.filter(|_| !self.released)
     }
 
     pub fn holding(&self) -> bool {
-        self.engine.synchronized() && self.held.is_none_or(|at| std::time::Instant::now() < at)
+        self.engine.synchronized() && self.held.is_none_or(|at| Instant::now() < at)
     }
 
-    pub fn dirty(&self, seen: Option<&terminal::Revision>) -> bool {
+    pub fn dirty(&self, seen: Option<&Revision>) -> bool {
         !self.holding() && seen != Some(&self.engine.revision())
     }
 

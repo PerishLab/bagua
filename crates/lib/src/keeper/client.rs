@@ -1,5 +1,5 @@
 use super::{
-    codec::Pipe,
+    codec::{Pipe, Step},
     spawn::{native, start},
 };
 use protocol::wire::{Fault, Foreground, Program, keeper};
@@ -18,6 +18,7 @@ pub(crate) struct Client {
     path: PathBuf,
     instance: [u8; 16],
     pipe: Pipe,
+    binary: bool,
     output: VecDeque<u8>,
     more: bool,
     eof: bool,
@@ -58,6 +59,7 @@ impl Client {
         let hello = wait(&mut pipe, deadline)?;
         let keeper::Event::Hello {
             version,
+            capabilities,
             instance,
             exited,
             ..
@@ -72,6 +74,7 @@ impl Client {
             path: path.into(),
             instance,
             pipe,
+            binary: capabilities.binary,
             output: VecDeque::new(),
             more: false,
             eof: false,
@@ -125,19 +128,20 @@ impl Client {
             return Ok(Transfer::Eof);
         }
         let bytes = &bytes[..bytes.len().min(pty::CHUNK)];
-        self.pipe
-            .send(&keeper::Request::Input(bytes.to_vec()))
-            .map_err(native)?;
+        self.pipe.input(bytes, self.binary).map_err(native)?;
         let _ = self.pipe.flush();
         Ok(Transfer::Bytes(bytes.len()))
     }
 
     pub fn resize(&mut self, size: Size) -> Result<(), Fault> {
         self.pipe
-            .send(&keeper::Request::Resize {
-                columns: size.columns(),
-                rows: size.rows(),
-            })
+            .request(
+                &keeper::Request::Resize {
+                    columns: size.columns(),
+                    rows: size.rows(),
+                },
+                self.binary,
+            )
             .map_err(native)?;
         let _ = self.pipe.flush();
         Ok(())
@@ -149,7 +153,7 @@ impl Client {
         }
         self.retiring = true;
         self.output.clear();
-        let _ = self.pipe.send(&keeper::Request::Terminate);
+        let _ = self.pipe.request(&keeper::Request::Terminate, self.binary);
         let _ = self.pipe.flush();
         Ok(())
     }
@@ -170,7 +174,9 @@ impl Client {
         if self.describing || self.pipe.closed() || self.retiring {
             return Err(protocol::Failure::Unavailable.into());
         }
-        self.pipe.send(&keeper::Request::Context).map_err(native)?;
+        self.pipe
+            .request(&keeper::Request::Context, self.binary)
+            .map_err(native)?;
         self.describing = true;
         self.context = None;
         let _ = self.pipe.flush();
@@ -223,17 +229,20 @@ impl Client {
     fn poll(&mut self) {
         let _ = self.pipe.flush();
         self.more = false;
+        let retain = !self.retiring;
         for index in 0..16 {
             if self.saturated() {
                 break;
             }
-            let Ok(Some(event)) = self.pipe.next::<keeper::Event>() else {
+            let Ok(Some(step)) = self.pipe.pull(&mut self.output, retain) else {
                 break;
             };
-            if matches!(event, keeper::Event::Output(_)) {
-                self.encoded = self.encoded.saturating_add(self.pipe.decoded() as u64);
+            match step {
+                Step::Output(bytes) => {
+                    self.encoded = self.encoded.saturating_add(bytes as u64);
+                }
+                Step::Event(event) => self.ingest(event),
             }
-            self.ingest(event);
             self.more = index == 15;
         }
         if self.pipe.closed() {
