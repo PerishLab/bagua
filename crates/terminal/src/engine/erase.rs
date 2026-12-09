@@ -65,7 +65,6 @@ impl Performer<'_> {
             3 => {
                 if scrollback && !self.core.modes.alternate {
                     self.core.events.history.clear();
-                    self.core.primary.past = 0;
                     self.epochs += 1;
                 }
             }

@@ -1,7 +1,10 @@
-use client::View;
-use protocol::{Failure, Frame};
-use terminal::{Engine, Extent, Revision};
-use workspace::{Id, Target};
+use client::{App, View};
+use protocol::{
+    Failure, Frame,
+    wire::{Message, Patch, Screen, Span},
+};
+use terminal::{Engine, Extent, Point, Revision};
+use workspace::{Geometry, Id, Operation, Target, World};
 
 fn target() -> Target {
     Target::Pane(Id::new(1).unwrap())
@@ -45,4 +48,71 @@ fn synchronization() {
         .unwrap();
     engine.feed(b"D").unwrap();
     assert_eq!(view.state().unwrap().contents(), "ABC");
+}
+
+#[test]
+fn patching() {
+    let actor = Id::new(100).unwrap();
+    let mut world = World::default();
+    let geometry = Geometry::new(8, 3).unwrap();
+    let created = world.create(geometry).unwrap();
+    world
+        .apply(
+            actor,
+            Operation::Join {
+                session: created.session,
+                viewport: geometry,
+            },
+        )
+        .unwrap();
+    let mut app = App::new(actor, created.session, Extent::new(8, 3).unwrap());
+    app.catalog(world.snapshot()).unwrap();
+    let mut engine = Engine::new(Extent::new(8, 3).unwrap(), 20).unwrap();
+    let pane = created.pane;
+
+    engine.feed(b"hello").unwrap();
+    let base = engine.revision();
+    app.accept(Message::Screen {
+        pane,
+        state: Screen::from(&engine.snapshot()),
+    })
+    .unwrap();
+    assert!(app.missing().is_empty());
+
+    engine.feed(b"!").unwrap();
+    let snap = engine.snapshot();
+    let patch = Patch {
+        bytes: 6,
+        unsupported: 0,
+        bells: 0,
+        base,
+        revision: snap.revision(),
+        extent: snap.extent(),
+        cursor: snap.cursor(),
+        modes: snap.modes(),
+        wrapped: vec![false; 3],
+        rows: vec![Span {
+            row: 0,
+            start: 5,
+            cells: vec![snap.cell(Point { x: 5, y: 0 }).unwrap()],
+        }],
+    };
+    app.accept(Message::Patch {
+        pane,
+        state: patch.clone(),
+    })
+    .unwrap();
+    assert_eq!(app.screen(pane).unwrap().cells[5].text, "!");
+    assert_eq!(app.screen(pane).unwrap().bytes, 6);
+
+    let mut gap = patch;
+    gap.base = Revision::new(99);
+    gap.revision = Revision::new(100);
+    app.accept(Message::Patch { pane, state: gap }).unwrap();
+    assert_eq!(app.missing(), vec![pane]);
+
+    let mut fresh = Screen::from(&snap);
+    fresh.revision = Revision::new(100);
+    app.accept(Message::Screen { pane, state: fresh }).unwrap();
+    assert!(app.missing().is_empty());
 }

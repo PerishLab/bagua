@@ -7,7 +7,7 @@ use protocol::{
     Command, Failure, Outcome, Reply, Request, Status,
     wire::{Fault, Message, Program},
 };
-use shell::valid;
+use shell::{reserved, valid};
 use workspace::{Id, State, Target};
 
 impl Host {
@@ -146,28 +146,6 @@ impl Host {
         }
     }
 
-    fn spawn(
-        &self,
-        program: &Program,
-        size: pty::Size,
-    ) -> Result<crate::keeper::Runner, protocol::wire::Fault> {
-        let environment: Vec<_> = program
-            .environment
-            .iter()
-            .map(|(k, v)| (k.into(), v.into()))
-            .collect();
-        let mut launch = pty::Launch::new(
-            program.executable.clone().into(),
-            program.cwd.clone().into(),
-            radicula_process::Environment::new(environment),
-            size,
-        );
-        launch.arguments = program.arguments.iter().map(Into::into).collect();
-        pty::Process::spawn(launch)
-            .map(crate::keeper::Runner::Direct)
-            .map_err(super::effects::fault)
-    }
-
     fn status(&mut self, actor: Id, request: u64) -> Result<(), Failure> {
         let state = protocol::wire::Diagnostics {
             instance: self.instance,
@@ -251,6 +229,7 @@ impl Host {
         let client = self.clients.get_mut(&actor).unwrap();
         client.watches.subscribe(target)?;
         client.seen.clear();
+        client.observed.clear();
         client.catalog = u64::MAX;
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(
@@ -292,8 +271,14 @@ impl Host {
         let Some(client) = self.clients.get_mut(&actor) else {
             return Ok(());
         };
+        let tracked = matches!(&message, Message::Process { .. }).then(|| message.clone());
         let started = std::time::Instant::now();
         let outcome = client.push(message);
+        if outcome.is_ok()
+            && let Some(Message::Process { pane, .. }) = &tracked
+        {
+            client.observed.insert(*pane, tracked.unwrap());
+        }
         self.telemetry
             .ipc
             .encode
@@ -305,20 +290,4 @@ impl Host {
         }
         Ok(())
     }
-}
-
-fn reserved(key: &str) -> bool {
-    const NAMES: [&str; 4] = [
-        "BAGUA_SOCKET",
-        "BAGUA_SESSION",
-        "BAGUA_WINDOW",
-        "BAGUA_PANE",
-    ];
-    NAMES.iter().any(|name| {
-        if cfg!(windows) {
-            key.eq_ignore_ascii_case(name)
-        } else {
-            key == *name
-        }
-    })
 }

@@ -15,7 +15,7 @@ pub use stamp::Stamped;
 pub use sync::{Cursor, Update};
 pub use watch::{SUBSCRIPTIONS, Subscriptions};
 
-pub const VERSION: u16 = 13;
+pub const VERSION: u16 = 14;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

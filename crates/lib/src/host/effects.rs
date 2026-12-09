@@ -79,6 +79,7 @@ impl Host {
                 continue;
             }
             pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
+            pane.reset();
             if let Some(process) = &mut pane.process
                 && let Err(error) =
                     process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())

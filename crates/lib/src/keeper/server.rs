@@ -94,7 +94,7 @@ impl Server {
         };
         link.send(&hello)?;
         for bytes in self.ring.chunks() {
-            link.send(&keeper::Event::Output(bytes.to_vec()))?;
+            link.output(bytes)?;
         }
         if self.eof {
             link.send(&keeper::Event::Eof)?;
@@ -121,7 +121,9 @@ impl Server {
                 Ok(Transfer::Bytes(count)) => {
                     let chunk = &buf[..count];
                     self.ring.push(chunk);
-                    self.emit(keeper::Event::Output(chunk.to_vec()));
+                    if let Some(link) = &mut self.link {
+                        let _ = link.output(chunk);
+                    }
                 }
                 Ok(Transfer::Pending) => break,
                 Ok(Transfer::Eof) => {

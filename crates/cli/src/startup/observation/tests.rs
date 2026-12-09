@@ -49,7 +49,7 @@ fn peer(listener: UnixListener) {
         assert!(length <= protocol::wire::REQUEST);
         let mut bytes = vec![0; length];
         stream.read_exact(&mut bytes).unwrap();
-        let request: Request = serde_json::from_slice(&bytes).unwrap();
+        let request: Request = protocol::wire::unpack(&bytes).unwrap();
         assert_eq!(request.id, 1);
         assert!(matches!(request.command, Command::Start { .. }));
         let reply = Message::Reply(Reply {

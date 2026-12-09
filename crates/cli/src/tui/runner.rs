@@ -29,6 +29,7 @@ use workspace::{Id, Operation};
 enum Job {
     Mount(String),
     Ordinary,
+    Resize,
     Header {
         refused: bool,
     },
@@ -60,6 +61,7 @@ pub(super) struct Runner {
     routing: routing::Routing,
     staged: usize,
     fence: Option<intent::Fence>,
+    watermark: Option<u64>,
     recovery: Option<recovery::Recovery>,
     header: Option<(u64, bool, workspace::Edge)>,
     suspended: bool,
@@ -94,6 +96,7 @@ impl Runner {
             routing: routing::Routing::default(),
             staged: 0,
             fence: None,
+            watermark: None,
             recovery: None,
             header: None,
             suspended: false,
@@ -296,7 +299,10 @@ impl Runner {
         if matches!(message, Message::Lifecycle(_)) {
             self.restarting = true;
         }
-        if matches!(message, Message::Screen { .. } | Message::History { .. }) {
+        if matches!(
+            message,
+            Message::Screen { .. } | Message::Patch { .. } | Message::History { .. }
+        ) {
             self.active();
         }
         self.app.accept(message)?;

@@ -113,6 +113,56 @@ fn resize() {
 }
 
 #[test]
+fn ime() {
+    let (mut runner, mut wire, mut world) = setup();
+    runner.event(Event::Resize(80, 18)).unwrap();
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::SETTLE;
+    runner.sizing().unwrap();
+    assert!(runner.queue.is_empty());
+
+    let decor = runner.config.decor().status.rows();
+    runner.event(Event::Resize(80, 24 + decor)).unwrap();
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
+    runner.sizing().unwrap();
+    assert!(runner.queue.is_empty());
+
+    runner.event(Event::Resize(80, 18)).unwrap();
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
+    runner.sizing().unwrap();
+    assert_eq!(runner.queue.len(), 1);
+
+    runner.pending().unwrap();
+    runner.channel.flush().unwrap();
+    let request = wire.take().unwrap();
+    let Command::Workspace(operation @ Operation::Resize { .. }) = request.command else {
+        panic!("expected resize request");
+    };
+    assert!(runner.queue.is_empty());
+
+    let outcome = world.apply(runner.app.actor(), operation).unwrap();
+    runner
+        .receive(Message::Reply(protocol::Reply {
+            request: request.id,
+            result: Ok(protocol::Status::Applied(protocol::Outcome::Workspace(
+                outcome,
+            ))),
+        }))
+        .unwrap();
+    runner
+        .receive(Message::Finished {
+            request: request.id,
+            result: Ok(()),
+        })
+        .unwrap();
+    assert!(runner.jobs.is_empty());
+
+    runner.event(Event::Resize(80, 24 + decor)).unwrap();
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
+    runner.sizing().unwrap();
+    assert_eq!(runner.queue.len(), 1);
+}
+
+#[test]
 fn order() {
     let (mut runner, mut wire, _) = setup();
     let first = split(workspace::Axis::Columns);

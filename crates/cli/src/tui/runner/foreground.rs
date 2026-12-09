@@ -12,6 +12,9 @@ impl Runner {
             Command::Start { pane, .. } | Command::Shell { pane, .. } => {
                 return self.submit(queued.command, Job::Start(pane));
             }
+            Command::Workspace(Operation::Resize { .. }) => {
+                return self.submit(queued.command, Job::Resize);
+            }
             Command::Workspace(Operation::Split { .. } | Operation::Window(_)) => {}
             _ => return self.submit(queued.command, Job::Ordinary),
         }
@@ -118,24 +121,28 @@ impl Runner {
         if let Ok(protocol::Status::Applied(protocol::Outcome::Workspace(
             workspace::Outcome::Changed(change),
         ))) = &reply.result
-            && let Some(Job::Spawn(cwd)) = self.jobs.get(&reply.request)
         {
-            let panes = change
-                .created
-                .iter()
-                .filter(|target| matches!(target, Target::Pane(_)))
-                .count();
-            if change.created.len() > 2 || panes != 1 || !change.retired.is_empty() {
-                return Err(Failure::Payload.into());
+            if matches!(self.jobs.get(&reply.request), Some(Job::Resize)) {
+                self.watermark = Some(change.revision);
             }
-            if self.launches.len() >= 32 {
-                return Err(Failure::Capacity.into());
+            if let Some(Job::Spawn(cwd)) = self.jobs.get(&reply.request) {
+                let panes = change
+                    .created
+                    .iter()
+                    .filter(|target| matches!(target, Target::Pane(_)))
+                    .count();
+                if change.created.len() > 2 || panes != 1 || !change.retired.is_empty() {
+                    return Err(Failure::Payload.into());
+                }
+                if self.launches.len() >= 32 {
+                    return Err(Failure::Capacity.into());
+                }
+                self.launches
+                    .extend(change.created.iter().filter_map(|target| match target {
+                        Target::Pane(id) => Some((*id, cwd.clone())),
+                        _ => None,
+                    }));
             }
-            self.launches
-                .extend(change.created.iter().filter_map(|target| match target {
-                    Target::Pane(id) => Some((*id, cwd.clone())),
-                    _ => None,
-                }));
         }
         if reply.result.is_err() {
             self.refused(reply.request);

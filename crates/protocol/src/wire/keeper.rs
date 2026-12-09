@@ -3,12 +3,16 @@ use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
 pub const LIMIT: usize = 2_097_152;
+pub const OUTPUT: u8 = 0x01;
+pub const INPUT: u8 = 0x01;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capability {
     pub replay: bool,
     pub context: bool,
+    #[serde(default)]
+    pub binary: bool,
 }
 
 impl Capability {
@@ -16,6 +20,7 @@ impl Capability {
         Self {
             replay: true,
             context: true,
+            binary: true,
         }
     }
 }

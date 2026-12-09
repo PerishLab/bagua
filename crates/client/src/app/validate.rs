@@ -1,4 +1,7 @@
-use protocol::{Failure, wire::Screen};
+use protocol::{
+    Failure,
+    wire::{Patch, Screen},
+};
 use std::collections::BTreeSet;
 use workspace::Snapshot;
 
@@ -48,6 +51,35 @@ pub(super) fn screen(screen: &Screen) -> Result<(), Failure> {
                 return Err(Failure::Payload);
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn patch(patch: &Patch) -> Result<(), Failure> {
+    let width = usize::from(patch.extent.width());
+    let height = usize::from(patch.extent.height());
+    if !(2..=256).contains(&width) || height > 64 {
+        return Err(Failure::Capacity);
+    }
+    if patch.revision <= patch.base || patch.wrapped.len() != height || patch.modes.keyboard > 1 {
+        return Err(Failure::Payload);
+    }
+    if patch.cursor.position.x >= patch.extent.width()
+        || patch.cursor.position.y >= patch.extent.height()
+    {
+        return Err(Failure::Payload);
+    }
+    for span in &patch.rows {
+        let row = usize::from(span.row);
+        let end = usize::from(span.start).saturating_add(span.cells.len());
+        if row >= height || end > width {
+            return Err(Failure::Payload);
+        }
+        for cell in &span.cells {
+            if cell.width > 2 || cell.text.len() > 22 || cell.text.chars().any(char::is_control) {
+                return Err(Failure::Payload);
+            }
         }
     }
     Ok(())

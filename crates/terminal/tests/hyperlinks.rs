@@ -167,11 +167,11 @@ fn lifecycle() {
     engine.resize(Extent::new(16, 3).unwrap()).unwrap();
     assert_eq!(
         engine.snapshot().cell(Point { x: 0, y: 0 }).unwrap().link,
-        None
+        NonZeroU8::new(1)
     );
     assert_eq!(
-        engine.snapshot().cell(Point { x: 0, y: 1 }).unwrap().link,
-        NonZeroU8::new(1)
+        engine.snapshot().cell(Point { x: 0, y: 2 }).unwrap().link,
+        None
     );
     engine.resize(Extent::new(16, 2).unwrap()).unwrap();
     engine

@@ -158,6 +158,7 @@ impl App {
             Message::History { request, state } => self.past(request, state)?,
             Message::Catalog(snapshot) => self.catalog(snapshot)?,
             Message::Screen { pane, state } => self.install(pane, state)?,
+            Message::Patch { pane, state } => self.patch(pane, state)?,
             Message::Reply(reply) => {
                 if let Err(error) = reply.result {
                     self.refusal(reply.request, error.code(), error.message());

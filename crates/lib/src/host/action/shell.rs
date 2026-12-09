@@ -1,5 +1,5 @@
 use super::Host;
-use protocol::Failure;
+use protocol::{Failure, wire::Program};
 use std::path::Path;
 use workspace::Id;
 
@@ -7,7 +7,44 @@ pub(super) fn valid(cwd: &str) -> bool {
     cwd.len() <= 4096 && !cwd.contains('\0') && Path::new(cwd).is_absolute()
 }
 
+pub(super) fn reserved(key: &str) -> bool {
+    const NAMES: [&str; 4] = [
+        "BAGUA_SOCKET",
+        "BAGUA_SESSION",
+        "BAGUA_WINDOW",
+        "BAGUA_PANE",
+    ];
+    NAMES.iter().any(|name| {
+        if cfg!(windows) {
+            key.eq_ignore_ascii_case(name)
+        } else {
+            key == *name
+        }
+    })
+}
+
 impl Host {
+    pub(super) fn spawn(
+        &self,
+        program: &Program,
+        size: pty::Size,
+    ) -> Result<crate::keeper::Runner, protocol::wire::Fault> {
+        let environment: Vec<_> = program
+            .environment
+            .iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let mut launch = pty::Launch::new(
+            program.executable.clone().into(),
+            program.cwd.clone().into(),
+            radicula_process::Environment::new(environment),
+            size,
+        );
+        launch.arguments = program.arguments.iter().map(Into::into).collect();
+        pty::Process::spawn(launch)
+            .map(crate::keeper::Runner::Direct)
+            .map_err(super::super::effects::fault)
+    }
     pub(super) fn shell(
         &mut self,
         actor: Id,

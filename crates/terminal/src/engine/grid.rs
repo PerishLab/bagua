@@ -27,7 +27,6 @@ pub(crate) struct Grid {
     pub top: u16,
     pub bottom: u16,
     pub origin: bool,
-    pub past: usize,
     pub primary: bool,
 }
 
@@ -42,7 +41,6 @@ impl Grid {
             top: 0,
             bottom: extent.height() - 1,
             origin: false,
-            past: 0,
             primary,
         }
     }
@@ -64,7 +62,6 @@ impl Grid {
         self.top = 0;
         self.bottom = height - 1;
         self.origin = false;
-        self.past = 0;
         let buffer = Arc::make_mut(&mut self.buffer);
         buffer.links.clear();
         for row in &mut buffer.rows {
@@ -133,9 +130,6 @@ impl Grid {
         let moved = usize::from(count).min(slice.len());
         if moved == 0 {
             return;
-        }
-        if capture {
-            self.past = self.past.saturating_add(moved);
         }
         for row in &mut slice[..moved] {
             if capture {
@@ -214,24 +208,12 @@ impl Grid {
             let excess = old.height() - self.cursor.y - 1;
             let pushed = delta.saturating_sub(excess);
             let moved = usize::from(pushed).min(buffer.rows.len());
-            if self.primary {
-                self.past = self.past.saturating_add(moved);
-            }
             for row in &mut buffer.rows[..moved] {
                 row.reset();
             }
             buffer.rows.rotate_left(moved);
             buffer.rows.truncate(usize::from(extent.height()));
             pushed
-        } else if self.primary {
-            let pulled = u16::try_from(self.past).unwrap_or(u16::MAX).min(delta);
-            let blanks = (0..pulled).map(|_| Row::new(extent.width()));
-            buffer.rows.splice(0..0, blanks);
-            buffer
-                .rows
-                .resize_with(usize::from(extent.height()), || Row::new(extent.width()));
-            self.past -= usize::from(pulled);
-            pulled
         } else {
             buffer
                 .rows
@@ -244,18 +226,13 @@ impl Grid {
         for row in &mut buffer.rows {
             row.resize(extent.width());
         }
-        if extent.height() < old.height() {
-            self.cursor.y = self.cursor.y.saturating_sub(shift);
-            self.saved.cursor.y = self
-                .saved
-                .cursor
-                .y
-                .saturating_sub(shift)
-                .min(extent.height() - 1);
-        } else {
-            self.cursor.y += shift;
-            self.saved.cursor.y = (self.saved.cursor.y + shift).min(extent.height() - 1);
-        }
+        self.cursor.y = self.cursor.y.saturating_sub(shift);
+        self.saved.cursor.y = self
+            .saved
+            .cursor
+            .y
+            .saturating_sub(shift)
+            .min(extent.height() - 1);
         self.cursor.x = self.cursor.x.min(extent.width() - 1);
         self.saved.cursor.x = self.saved.cursor.x.min(extent.width() - 1);
         self.bottom = extent.height() - 1;

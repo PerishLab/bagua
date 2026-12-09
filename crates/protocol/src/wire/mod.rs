@@ -4,15 +4,17 @@ mod history;
 mod image;
 pub mod keeper;
 pub mod mount;
+mod patch;
 mod screen;
 mod telemetry;
 mod upgrade;
 
 use crate::{Failure, Reply};
-pub use codec::{Decoder, encode};
+pub use codec::{Decoder, MAGIC, Pack, Unpack, encode, legacy, unpack};
 pub use foreground::Foreground;
 pub use history::{History, Read, Scope};
 pub use image::Image;
+pub use patch::{Patch, Span};
 pub use screen::Screen;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -106,6 +108,10 @@ pub enum Message {
     Screen {
         pane: Id,
         state: Screen,
+    },
+    Patch {
+        pane: Id,
+        state: Patch,
     },
     Event(crate::Event),
 }

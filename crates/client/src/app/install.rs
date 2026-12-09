@@ -1,7 +1,10 @@
 use super::{App, validate};
-use protocol::{Failure, Frame, Packet, Replica, wire::Screen};
+use protocol::{
+    Failure, Frame, Packet, Replica, Update,
+    wire::{Patch, Screen},
+};
 use terminal::Extent;
-use workspace::{Id, Target};
+use workspace::{Geometry, Id, Target};
 
 pub(super) struct View {
     replica: Replica<Screen>,
@@ -54,23 +57,28 @@ impl App {
             .collect()
     }
 
-    pub(super) fn install(&mut self, pane: Id, screen: Screen) -> Result<(), Failure> {
-        validate::screen(&screen)?;
+    fn expected(&self, pane: Id) -> Result<Option<Geometry>, Failure> {
         let Some(session) = self.session() else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(window) = session
             .windows()
             .find(|w| w.panes().any(|p| p.id() == pane))
         else {
-            return Ok(());
+            return Ok(None);
         };
-        let expected = window
+        Ok(window
             .placements(session.canvas())?
             .into_iter()
             .find(|p| p.pane == pane)
-            .map(|p| p.rect.geometry);
-        let Some(size) = expected else { return Ok(()) };
+            .map(|p| p.rect.geometry))
+    }
+
+    pub(super) fn install(&mut self, pane: Id, screen: Screen) -> Result<(), Failure> {
+        validate::screen(&screen)?;
+        let Some(size) = self.expected(pane)? else {
+            return Ok(());
+        };
         if (size.columns(), size.rows()) != (screen.extent.width(), screen.extent.height()) {
             return Ok(());
         }
@@ -88,6 +96,52 @@ impl App {
         view.replica.apply(
             Packet::<_, ()>::Snapshot(Frame::snapshot(Target::Pane(pane), screen)),
             |_, ()| Err(Failure::Baseline),
+        )?;
+        view.current = true;
+        self.dirty = true;
+        Ok(())
+    }
+
+    pub(super) fn patch(&mut self, pane: Id, state: Patch) -> Result<(), Failure> {
+        validate::patch(&state)?;
+        let Some(size) = self.expected(pane)? else {
+            return Ok(());
+        };
+        if (size.columns(), size.rows()) != (state.extent.width(), state.extent.height()) {
+            return Ok(());
+        }
+        let Some(view) = self.screens.get_mut(&pane) else {
+            return Ok(());
+        };
+        if !view.current {
+            return Ok(());
+        }
+        if view
+            .replica
+            .revision()
+            .is_some_and(|revision| revision >= state.revision)
+        {
+            return Ok(());
+        }
+        if view.replica.revision() != Some(state.base) {
+            view.current = false;
+            return Ok(());
+        }
+        let update = Update {
+            target: Target::Pane(pane),
+            base: Some(state.base),
+            revision: state.revision,
+        };
+        view.replica.apply(
+            Packet::Delta {
+                update,
+                change: state,
+            },
+            |current, delta| {
+                let next = delta.apply(current)?;
+                validate::screen(&next)?;
+                Ok(next)
+            },
         )?;
         view.current = true;
         self.dirty = true;

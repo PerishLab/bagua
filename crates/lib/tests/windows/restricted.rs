@@ -310,7 +310,7 @@ fn hello(pipe: &mut File) -> Message {
     let mut bytes = vec![0; length];
     wait(pipe.as_raw_handle(), length, deadline);
     pipe.read_exact(&mut bytes).unwrap();
-    serde_json::from_slice(&bytes).unwrap()
+    protocol::wire::unpack(&bytes).unwrap()
 }
 
 fn wait(pipe: HANDLE, length: usize, deadline: Instant) {
