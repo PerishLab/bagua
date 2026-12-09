@@ -5,12 +5,15 @@ use std::{
     mem::{size_of, zeroed},
     path::{Path, PathBuf},
     ptr,
+    sync::OnceLock,
 };
 use windows_sys::{
     Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation},
     Win32::{
         Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, UNICODE_STRING, WAIT_TIMEOUT},
-        Security::{EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
+        Security::{
+            GetLengthSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        },
         System::{
             Diagnostics::Debug::ReadProcessMemory,
             Threading::{
@@ -151,16 +154,49 @@ pub(super) fn alive(raw: HANDLE) -> io::Result<()> {
 }
 
 fn same(target: HANDLE) -> io::Result<()> {
-    let local = token(unsafe { GetCurrentProcess() })?;
+    let mine = owner()?;
     let remote = token(target)?;
-    let mine = unsafe { &*(local.as_ptr().cast::<TOKEN_USER>()) };
-    let theirs = unsafe { &*(remote.as_ptr().cast::<TOKEN_USER>()) };
-    if unsafe { EqualSid(mine.User.Sid, theirs.User.Sid) } == 0 {
+    let theirs = extract(&remote)?;
+    if mine != theirs {
         return Err(io::Error::other(
             "foreground process belongs to another user",
         ));
     }
     Ok(())
+}
+
+fn owner() -> io::Result<&'static [u8]> {
+    static OWNER: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    OWNER
+        .get_or_init(|| {
+            let local = token(unsafe { GetCurrentProcess() }).ok()?;
+            extract(&local).ok().map(Vec::from)
+        })
+        .as_deref()
+        .ok_or_else(|| io::Error::other("unable to query current process user SID"))
+}
+
+fn extract(buffer: &[u8]) -> io::Result<&[u8]> {
+    if buffer.len() < size_of::<TOKEN_USER>() {
+        return Err(io::Error::other("invalid process token user"));
+    }
+    let user = unsafe { &*(buffer.as_ptr().cast::<TOKEN_USER>()) };
+    if user.User.Sid.is_null() || unsafe { IsValidSid(user.User.Sid) } == 0 {
+        return Err(io::Error::other("invalid process user SID"));
+    }
+    let length = unsafe { GetLengthSid(user.User.Sid) } as usize;
+    let base = buffer.as_ptr() as usize;
+    let start = user.User.Sid as usize;
+    let offset = start
+        .checked_sub(base)
+        .ok_or_else(|| io::Error::other("invalid process user SID"))?;
+    let end = offset
+        .checked_add(length)
+        .ok_or_else(|| io::Error::other("invalid process user SID"))?;
+    if length == 0 || end > buffer.len() {
+        return Err(io::Error::other("invalid process user SID"));
+    }
+    Ok(&buffer[offset..end])
 }
 
 fn token(process: HANDLE) -> io::Result<Vec<u8>> {
@@ -261,4 +297,22 @@ fn normalize(raw: String) -> io::Result<PathBuf> {
         return Err(io::Error::other("foreground cwd is not a directory"));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extract, owner, same};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    #[test]
+    fn cached() {
+        let first = owner().unwrap();
+        let second = owner().unwrap();
+        assert!(!first.is_empty());
+        assert_eq!(first.as_ptr(), second.as_ptr());
+        assert_eq!(first, second);
+        same(unsafe { GetCurrentProcess() }).unwrap();
+        assert!(same(std::ptr::null_mut()).is_err());
+        assert!(extract(&[]).is_err());
+    }
 }

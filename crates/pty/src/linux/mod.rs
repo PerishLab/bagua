@@ -3,7 +3,7 @@ mod foreground;
 mod io;
 mod spawn;
 
-use crate::{Exit, Failure, Launch, Stage, Status};
+use crate::{Exit, Failure, Launch, Metrics, Stage, Status, metrics::Stats};
 use std::{
     os::{fd::OwnedFd, unix::process::ExitStatusExt},
     process::Child,
@@ -17,11 +17,19 @@ pub struct Process {
     exit: Option<Exit>,
     deadline: Option<Instant>,
     forced: bool,
+    metrics: Stats,
 }
 
 impl Process {
     pub fn context(&self) -> Result<crate::Foreground, Failure> {
-        foreground::read(self).map_err(|error| Failure::io(Stage::Inspect, error))
+        let started = Instant::now();
+        let result = foreground::read(self).map_err(|error| Failure::io(Stage::Inspect, error));
+        self.metrics.probe(started.elapsed());
+        result
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        self.metrics.snapshot()
     }
 
     pub fn spawn(launch: Launch) -> Result<Self, Failure> {

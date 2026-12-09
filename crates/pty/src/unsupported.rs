@@ -1,10 +1,14 @@
-use crate::{Exit, Failure, Interest, Launch, Readiness, Size, Status, Transfer};
+use crate::{Exit, Failure, Interest, Launch, Metrics, Readiness, Size, Status, Transfer};
 use std::time::Duration;
 
 pub enum Process {}
 
 impl Process {
     pub fn context(&self) -> Result<crate::Foreground, Failure> {
+        match *self {}
+    }
+
+    pub fn metrics(&self) -> Metrics {
         match *self {}
     }
 

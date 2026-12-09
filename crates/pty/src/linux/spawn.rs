@@ -1,5 +1,5 @@
 use super::Process;
-use crate::{Failure, Launch, Size, Stage};
+use crate::{Failure, Launch, Size, Stage, metrics::Stats};
 use rustix::{
     fd::OwnedFd,
     pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt},
@@ -51,6 +51,7 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
         exit: None,
         deadline: None,
         forced: false,
+        metrics: Stats::default(),
     })
 }
 
