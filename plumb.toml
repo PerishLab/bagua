@@ -58,7 +58,7 @@ paths = ["crates/pty/src/linux/spawn.rs"]
 
 [[ectropy.boundary]]
 allow = ["param"]
-note = "This isolated vt100::Callbacks and vte::Perform adapter must implement fixed five-argument upstream CSI callbacks. Bagua event, capture and query policy stays outside this adapter."
+note = "This isolated vte::Perform adapter must implement fixed five-argument upstream CSI callbacks. Bagua event, capture and query policy stays outside this adapter."
 paths = ["crates/terminal/src/callback.rs"]
 
 [[ectropy.grant]]

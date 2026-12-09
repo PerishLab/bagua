@@ -1,31 +1,15 @@
-mod capture;
+mod line;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::{Failure, HISTORY};
 
+pub use line::Line;
+
 const SEGMENT: usize = 64;
 pub const STORAGE: usize = 64 * 1024 * 1024;
 pub const PAGE: usize = 128;
-
-#[derive(Clone, Debug)]
-pub struct Line {
-    pub id: u64,
-    pub columns: u16,
-    pub wrapped: bool,
-    pub formatted: String,
-}
-
-impl Line {
-    pub fn text(&self) -> String {
-        vt100::capture::basic_formatted_to_plain(&self.formatted).collect()
-    }
-
-    fn cost(&self) -> usize {
-        self.formatted.capacity() + std::mem::size_of::<Self>() + 32
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Range {

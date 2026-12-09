@@ -64,7 +64,7 @@ fn copying() {
     peer.send(b"\x07[\x1b[27uprintf '\\105\\123\\103_LIVE_OK\\n'\r");
     peer.until("ESC_LIVE_OK");
     let screen = fixture.view(workspace::Id::new(3).unwrap());
-    let text: String = screen.cells.iter().map(|cell| cell.text.as_str()).collect();
+    let text: String = screen.cells.iter().map(|cell| cell.text.view()).collect();
     for marker in ["AFTER_COPY_OK", "KEY_COPY_OK", "ESC_LIVE_OK"] {
         assert!(text.contains(marker));
     }

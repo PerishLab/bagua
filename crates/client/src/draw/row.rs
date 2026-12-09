@@ -1,5 +1,5 @@
 use std::{fmt::Write, ops::Range};
-use terminal::{Cell, Color, Style};
+use terminal::{Cell, Color, Style, Text};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) struct Row {
@@ -9,19 +9,15 @@ pub(crate) struct Row {
 }
 
 pub(super) fn tone(color: bool, index: u8, active: bool) -> Style {
-    Style {
-        foreground: Color::Default,
-        background: if color {
-            Color::Indexed(index)
-        } else {
-            Color::Default
-        },
-        bold: active,
-        dim: false,
-        italic: false,
-        underline: false,
-        inverse: !color && active,
-    }
+    let background = if color {
+        Color::Indexed(index)
+    } else {
+        Color::Default
+    };
+    let mut style = Style::with(Color::Default, background);
+    style.emphasize(active);
+    style.invert(!color && active);
+    style
 }
 
 impl Row {
@@ -29,7 +25,7 @@ impl Row {
         Self {
             cells: vec![
                 Cell {
-                    text: String::new(),
+                    text: Text::new(),
                     width: 1,
                     style: tone(false, 0, false),
                     link: None,
@@ -45,7 +41,7 @@ impl Row {
         for x in range {
             if let Some(cell) = self.cells.get_mut(usize::from(x)) {
                 *cell = Cell {
-                    text: String::new(),
+                    text: Text::new(),
                     width: 1,
                     style,
                     link: None,
@@ -84,7 +80,7 @@ impl Row {
                 break;
             }
             self.cells[usize::from(x)] = Cell {
-                text: c.to_string(),
+                text: Text::from(c),
                 width: size as u8,
                 style,
                 link: None,
@@ -93,7 +89,7 @@ impl Row {
             last = Some(usize::from(x));
             if size == 2 {
                 self.cells[usize::from(x + 1)] = Cell {
-                    text: String::new(),
+                    text: Text::new(),
                     width: 0,
                     style,
                     link: None,
@@ -106,10 +102,7 @@ impl Row {
     }
 
     fn combine(&mut self, index: usize, value: char) {
-        let cell = &mut self.cells[index];
-        if cell.text.len() + value.len_utf8() <= 22 {
-            cell.text.push(value);
-        }
+        let _ = self.cells[index].text.push(value);
     }
 
     pub fn put(&mut self, index: u16, mut cell: Cell, mut uri: Option<String>) {
@@ -159,7 +152,7 @@ impl Row {
             }
             match (
                 cell.text.is_empty(),
-                UnicodeWidthStr::width(cell.text.as_str()) == usize::from(cell.width),
+                UnicodeWidthStr::width(cell.text.view()) == usize::from(cell.width),
             ) {
                 (false, true) => output.push_str(&cell.text),
                 _ => output.push_str(&" ".repeat(usize::from(cell.width))),
@@ -176,17 +169,17 @@ impl Row {
 fn sgr(output: &mut String, style: Style) {
     output.push_str("\x1b[0m");
     for (enabled, number) in [
-        (style.bold, 1),
-        (style.dim, 2),
-        (style.italic, 3),
-        (style.underline, 4),
-        (style.inverse, 7),
+        (style.bold(), 1),
+        (style.dim(), 2),
+        (style.italic(), 3),
+        (style.underline(), 4),
+        (style.inverse(), 7),
     ] {
         if enabled {
             write!(output, "\x1b[{number}m").unwrap();
         }
     }
-    for (color, prefix) in [(style.foreground, 38), (style.background, 48)] {
+    for (color, prefix) in [(style.foreground(), 38), (style.background(), 48)] {
         match color {
             Color::Default => {}
             Color::Indexed(index) => write!(output, "\x1b[{prefix};5;{index}m").unwrap(),

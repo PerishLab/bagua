@@ -249,3 +249,53 @@ fn shrink() {
     );
     assert_eq!(engine.snapshot().links(), ["https://example.com/primary"]);
 }
+
+#[test]
+fn isolation() {
+    let mut engine = Engine::new(Extent::new(16, 2).unwrap(), 0).unwrap();
+    engine
+        .feed(b"\x1b[?1049h\x1b]8;;https://alt.example\x07A\x1b[?1049lHI")
+        .unwrap();
+    engine
+        .feed(b"\x1b]8;;https://primary.example\x07B")
+        .unwrap();
+    let snap = engine.snapshot();
+    assert_eq!(snap.links(), ["https://primary.example"]);
+    assert_eq!(snap.cell(Point { x: 0, y: 0 }).unwrap().link, None);
+    assert_eq!(snap.cell(Point { x: 1, y: 0 }).unwrap().link, None);
+    assert_eq!(
+        snap.cell(Point { x: 2, y: 0 }).unwrap().link,
+        NonZeroU8::new(1)
+    );
+
+    let mut escaped = Engine::new(Extent::new(16, 2).unwrap(), 0).unwrap();
+    assert_eq!(
+        escaped
+            .feed(b"\x1b\n]8;;https://example.com\x07Click\x1b]8;;\x07")
+            .unwrap()
+            .unsupported,
+        0
+    );
+    assert_eq!(escaped.snapshot().links(), ["https://example.com"]);
+    assert_eq!(
+        escaped
+            .feed(b"\x1b\x7f]8;;javascript:alert(1)\x07\x1b\xff]8;;javascript:alert(2)\x07")
+            .unwrap()
+            .unsupported,
+        2
+    );
+
+    let mut combined = Engine::new(Extent::new(16, 2).unwrap(), 0).unwrap();
+    combined
+        .feed("\x1b]8;;https://example.com\x07中\x1b]8;;\x07\u{301}".as_bytes())
+        .unwrap();
+    let view = combined.snapshot();
+    assert_eq!(
+        view.cell(Point { x: 0, y: 0 }).unwrap().link,
+        NonZeroU8::new(1)
+    );
+    assert_eq!(
+        view.cell(Point { x: 1, y: 0 }).unwrap().link,
+        NonZeroU8::new(1)
+    );
+}

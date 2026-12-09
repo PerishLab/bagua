@@ -176,7 +176,7 @@ fn observe(path: &std::path::Path, expected: [&str; 3]) {
     for (cells, line) in screen.cells.chunks(92).zip(expected) {
         let text = cells
             .iter()
-            .map(|cell| cell.text.as_str())
+            .map(|cell| cell.text.view())
             .collect::<String>();
         assert_eq!(text.trim_end(), format!(" {line}"));
     }

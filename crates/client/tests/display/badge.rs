@@ -87,7 +87,7 @@ fn picture(app: &App) -> terminal::Snapshot {
 
 fn line(screen: &terminal::Snapshot, y: u16, width: u16) -> String {
     (0..width)
-        .map(|x| screen.cell(Point { x, y }).unwrap().text)
+        .map(|x| String::from(screen.cell(Point { x, y }).unwrap().text))
         .collect()
 }
 
@@ -214,7 +214,7 @@ fn headed() {
     browse(&mut app, &engine, 13, 10);
     let screen = picture(&app);
     assert!(line(&screen, 8, 40).contains(" History 10/50 "));
-    assert!(screen.cell(Point { x: 1, y: 8 }).unwrap().style.bold);
+    assert!(screen.cell(Point { x: 1, y: 8 }).unwrap().style.bold());
 }
 
 #[test]
@@ -233,12 +233,12 @@ fn alerts() {
     .unwrap();
     let screen = picture(&app);
     assert!(line(&screen, 0, 100).contains("No scrollback retained in this pane"));
-    assert!(screen.cell(Point { x: 1, y: 0 }).unwrap().style.bold);
+    assert!(screen.cell(Point { x: 1, y: 0 }).unwrap().style.bold());
 
     app.status("saved");
     let screen = picture(&app);
     assert!(line(&screen, 0, 100).contains(" saved "));
-    assert!(!screen.cell(Point { x: 1, y: 0 }).unwrap().style.bold);
+    assert!(!screen.cell(Point { x: 1, y: 0 }).unwrap().style.bold());
 
     let mut engine = Engine::new(Extent::new(100, 7).unwrap(), 50).unwrap();
     for _ in 0..60 {
@@ -257,7 +257,7 @@ fn alerts() {
     .unwrap();
     let screen = picture(&app);
     assert!(line(&screen, 0, 100).contains("History expired. Scroll up to reopen"));
-    assert!(screen.cell(Point { x: 1, y: 0 }).unwrap().style.bold);
+    assert!(screen.cell(Point { x: 1, y: 0 }).unwrap().style.bold());
 }
 
 #[test]

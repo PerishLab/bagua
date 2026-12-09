@@ -1,44 +1,50 @@
-use crate::{Cell, Cursor, Extent, Failure, History, Modes, Revision, links::Table};
+use std::num::NonZeroU8;
+use std::sync::Arc;
+
+use super::buffer::{Buffer, SLOTS};
+use crate::{Cell, Cursor, Extent, Failure, History, Modes, Point, Revision};
 
 #[derive(Clone)]
 pub struct Snapshot {
-    screen: vt100::Screen,
+    buffer: Arc<Buffer>,
+    cursor: Cursor,
+    modes: Modes,
     revision: Revision,
     history: History,
     offset: usize,
     rows: Vec<(Vec<Cell>, bool)>,
     column: u16,
-    keyboard: u8,
-    table: Table,
+    links: Vec<String>,
+    map: [Option<NonZeroU8>; SLOTS],
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct State {
+    pub cursor: Cursor,
+    pub modes: Modes,
+    pub revision: Revision,
 }
 
 impl Snapshot {
-    pub(crate) fn new(
-        screen: vt100::Screen,
-        revision: Revision,
-        history: History,
-        keyboard: u8,
-    ) -> Self {
+    pub(crate) fn new(buffer: Arc<Buffer>, state: State, history: History) -> Self {
+        let (links, map) = buffer.catalog();
         Self {
-            screen,
-            revision,
+            buffer,
+            cursor: state.cursor,
+            modes: state.modes,
+            revision: state.revision,
             history,
             offset: 0,
             rows: Vec::new(),
             column: 0,
-            keyboard,
-            table: Table::default(),
+            links,
+            map,
         }
-    }
-
-    pub(crate) fn attach(mut self, table: Table) -> Self {
-        self.table = table;
-        self
     }
 
     pub fn links(&self) -> Vec<String> {
         if self.offset == 0 {
-            self.table.links()
+            self.links.clone()
         } else {
             Vec::new()
         }
@@ -49,26 +55,23 @@ impl Snapshot {
     }
 
     pub fn extent(&self) -> Extent {
-        let (height, width) = self.screen.size();
-        Extent { width, height }
+        self.buffer.extent
     }
 
     pub fn contents(&self) -> String {
         if self.offset == 0 {
-            return self.screen.contents();
+            return self.buffer.contents();
         }
         let mut text = String::new();
         for (index, (cells, wrapped)) in self.rows.iter().enumerate() {
-            let row: String = cells
-                .iter()
-                .map(|cell| {
-                    if cell.text.is_empty() && cell.width != 0 {
-                        " "
-                    } else {
-                        &cell.text
-                    }
-                })
-                .collect();
+            let mut row = String::with_capacity(cells.len());
+            for cell in cells {
+                if cell.text.is_empty() && cell.width != 0 {
+                    row.push(' ');
+                } else {
+                    row.push_str(&cell.text);
+                }
+            }
             text.push_str(row.trim_end_matches(' '));
             if !wrapped && index + 1 < self.rows.len() {
                 text.push('\n');
@@ -77,50 +80,43 @@ impl Snapshot {
         text.trim_end_matches('\n').into()
     }
 
-    pub fn cell(&self, position: crate::Point) -> Option<Cell> {
+    pub fn cell(&self, position: Point) -> Option<Cell> {
         if self.offset != 0 {
             return self
                 .rows
                 .get(usize::from(position.y))?
                 .0
                 .get(usize::from(position.x))
-                .cloned();
+                .copied();
         }
-        self.screen.cell(position.y, position.x).map(|raw| {
-            let mut cell = Cell::from(raw);
-            cell.link = self.table.slot(position);
-            cell
-        })
+        let mut cell = self.buffer.cell(position.y, position.x)?;
+        if let Some(slot) = cell.link {
+            cell.link = self.map[usize::from(slot.get())];
+        }
+        Some(cell)
     }
 
     pub fn wrapped(&self, row: u16) -> bool {
         if self.offset != 0 {
-            return self.rows.get(usize::from(row)).is_some_and(|row| row.1);
+            return self.rows.get(usize::from(row)).is_some_and(|item| item.1);
         }
-        row < self.extent().height() && self.screen.row_wrapped(row)
+        self.buffer.wrapped(row)
     }
 
     pub fn cursor(&self) -> Cursor {
-        let (y, x) = self.screen.cursor_position();
-        let width = self.extent().width();
-        Cursor {
-            position: crate::Point {
-                x: x.min(width - 1),
-                y,
-            },
-            visible: !self.screen.hide_cursor() && self.offset == 0,
-            pending: x >= width,
+        let mut cursor = self.cursor;
+        if self.offset != 0 {
+            cursor.visible = false;
         }
+        cursor
     }
 
     pub fn modes(&self) -> Modes {
-        let mut modes = Modes::from(&self.screen);
-        modes.keyboard = self.keyboard;
-        modes
+        self.modes
     }
 
     pub fn history(&self) -> usize {
-        if self.modes().alternate {
+        if self.modes.alternate {
             0
         } else {
             self.history.count()
@@ -156,41 +152,28 @@ impl Snapshot {
     }
 
     fn populate(&mut self) -> Result<(), Failure> {
+        let width = self.extent().width();
         let height = usize::from(self.extent().height());
         let count = self.offset.min(height);
         let first = self.history.range().next - self.offset as u64;
         for start in (0..count).step_by(crate::PAGE) {
-            self.extend(first + start as u64, (count - start).min(crate::PAGE))?;
+            for line in self
+                .history
+                .page(first + start as u64, (count - start).min(crate::PAGE))?
+            {
+                self.rows
+                    .push((edges(line.slice(self.column, width)), line.wrapped));
+            }
         }
-        let empty = vt100::Parser::new(self.extent().height, self.extent().width, 0);
         for y in 0..(height - count) as u16 {
-            let cells = (0..self.extent().width())
+            let cells = (0..width)
                 .map(|x| {
-                    Cell::from(
-                        self.screen
-                            .cell(y, x + self.column)
-                            .unwrap_or_else(|| empty.screen().cell(0, 0).unwrap()),
-                    )
+                    let mut cell = self.buffer.cell(y, x + self.column).unwrap_or_default();
+                    cell.link = None;
+                    cell
                 })
                 .collect();
-            self.rows.push((edges(cells), self.screen.row_wrapped(y)));
-        }
-        Ok(())
-    }
-
-    fn extend(&mut self, first: u64, count: usize) -> Result<(), Failure> {
-        for line in self.history.page(first, count)? {
-            let mut parser = vt100::Parser::new(
-                std::num::NonZeroU16::new(1).unwrap(),
-                std::num::NonZeroU16::new(line.columns.max(self.extent().width() + self.column))
-                    .unwrap(),
-                0,
-            );
-            parser.process(line.formatted.as_bytes());
-            let cells = (0..self.extent().width())
-                .map(|x| Cell::from(parser.screen().cell(0, x + self.column).unwrap()))
-                .collect();
-            self.rows.push((edges(cells), line.wrapped));
+            self.rows.push((edges(cells), self.buffer.wrapped(y)));
         }
         Ok(())
     }

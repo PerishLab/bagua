@@ -1,4 +1,4 @@
-use terminal::{Color, Engine, Extent, Point};
+use terminal::{Cell, Color, Engine, Extent, Point};
 
 fn engine() -> Engine {
     Engine::new(Extent::new(8, 3).unwrap(), 8).unwrap()
@@ -41,9 +41,9 @@ fn editing() {
     let snapshot = terminal.snapshot();
     let cell = snapshot.cell(Point { x: 2, y: 1 }).unwrap();
     assert_eq!(cell.text, "Z");
-    assert_eq!(cell.style.foreground, Color::Rgb(1, 2, 3));
-    assert_eq!(cell.style.background, Color::Indexed(9));
-    assert!(cell.style.bold);
+    assert_eq!(cell.style.foreground(), Color::Rgb(1, 2, 3));
+    assert_eq!(cell.style.background(), Color::Indexed(9));
+    assert!(cell.style.bold());
     assert_eq!(snapshot.cursor().position, Point { x: 3, y: 1 });
     terminal.feed(b"\x1b7\x1b[1;1Hq\x1b8!").unwrap();
     assert_eq!(
@@ -145,11 +145,11 @@ fn styles() {
     terminal.feed(b"\x1b[2;3;4;7mX\x1b[0mY\x1b[?25l").unwrap();
     let snapshot = terminal.snapshot();
     let styled = snapshot.cell(Point::default()).unwrap().style;
-    assert!(styled.dim && styled.italic && styled.underline);
-    assert!(styled.inverse);
+    assert!(styled.dim() && styled.italic() && styled.underline());
+    assert!(styled.inverse());
     let plain = snapshot.cell(Point { x: 1, y: 0 }).unwrap().style;
-    assert!(!plain.dim && !plain.italic && !plain.underline);
-    assert!(!plain.inverse);
+    assert!(!plain.dim() && !plain.italic() && !plain.underline());
+    assert!(!plain.inverse());
     assert!(!snapshot.cursor().visible);
 }
 
@@ -183,4 +183,88 @@ fn sustained() {
             assert_eq!(snapshot.cell(Point { x, y }).unwrap().text, "a\u{301}");
         }
     }
+}
+
+#[test]
+fn layout() {
+    assert_eq!(std::mem::size_of::<Cell>(), 32);
+    assert_eq!(std::mem::align_of::<Cell>(), 1);
+
+    let mut terminal = Engine::new(Extent::new(8, 2).unwrap(), 8).unwrap();
+    terminal.settle();
+    assert_eq!(terminal.dirty(0), None);
+    terminal
+        .feed("\x1b[1;31m中\x1b[0mAB\r\nnext".as_bytes())
+        .unwrap();
+    assert_eq!(terminal.dirty(0), Some((0, 4)));
+    assert_eq!(terminal.dirty(1), Some((0, 4)));
+
+    terminal.settle();
+    assert_eq!(terminal.dirty(0), None);
+    terminal.feed(b"\r\nthird").unwrap();
+    let view = terminal.snapshot().window(1, 1).unwrap();
+    assert_eq!(view.cell(Point { x: 0, y: 0 }).unwrap().text, "");
+    assert_eq!(view.cell(Point { x: 0, y: 0 }).unwrap().width, 1);
+    assert_eq!(view.cell(Point { x: 1, y: 0 }).unwrap().text, "A");
+    assert!(view.contents().starts_with(" AB"));
+    assert_eq!(
+        terminal
+            .snapshot()
+            .view(1)
+            .unwrap()
+            .cell(Point::default())
+            .unwrap()
+            .style
+            .foreground(),
+        Color::Indexed(1)
+    );
+}
+
+#[test]
+fn edges() {
+    use std::collections::HashSet;
+    let mut set = HashSet::new();
+    set.insert(Cell::new());
+    assert_eq!(set.len(), 1);
+    assert_eq!(terminal::Text::ascii(0xff), terminal::Text::new());
+
+    let mut screen = Engine::new(Extent::new(6, 2).unwrap(), 4).unwrap();
+    screen.feed(b"PRI").unwrap();
+    screen.settle();
+    screen.feed(b"\x1b[?1049hALT").unwrap();
+    screen.settle();
+    screen.feed(b"\x1b[?1049l").unwrap();
+    assert_eq!(screen.dirty(0), Some((0, 6)));
+    screen.settle();
+    screen.feed(b"\x1b[?47h").unwrap();
+    assert_eq!(screen.dirty(0), Some((0, 6)));
+
+    let mut wide = Engine::new(Extent::new(6, 2).unwrap(), 4).unwrap();
+    wide.feed("中AB".as_bytes()).unwrap();
+    wide.settle();
+    wide.feed(b"\x1b[1;2H\x1b[K").unwrap();
+    assert_eq!(wide.dirty(0), Some((0, 6)));
+    wide.feed("\r中AB".as_bytes()).unwrap();
+    wide.settle();
+    wide.feed(b"\x1b[1;1H\x1b[1K").unwrap();
+    assert_eq!(wide.dirty(0), Some((0, 2)));
+    wide.feed("\r中AB".as_bytes()).unwrap();
+    wide.settle();
+    wide.feed(b"\x1b[1;2H\x1b[1X").unwrap();
+    assert_eq!(wide.dirty(0), Some((0, 2)));
+    wide.feed("\r中AB".as_bytes()).unwrap();
+    wide.settle();
+    wide.feed(b"\x1b[1;2H\x1b[P").unwrap();
+    assert_eq!(wide.dirty(0), Some((0, 6)));
+
+    let mut single = Engine::new(Extent::new(4, 1).unwrap(), 4).unwrap();
+    single.feed("abc\u{2764}\u{fe0f}".as_bytes()).unwrap();
+    let live = single.snapshot();
+    assert_eq!(
+        live.cell(Point { x: 0, y: 0 }).unwrap().text,
+        "\u{2764}\u{fe0f}"
+    );
+    assert_eq!(live.cell(Point { x: 0, y: 0 }).unwrap().width, 2);
+    assert_eq!(live.cursor().position, Point { x: 2, y: 0 });
+    assert_eq!(live.view(1).unwrap().contents(), "abc");
 }

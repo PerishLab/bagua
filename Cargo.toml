@@ -21,7 +21,6 @@ plumb = { version = "0", registry = "perish", default-features = false, features
 locus = { version = "0", registry = "perish" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
-vt100 = { version = "0.18", default-features = false }
 vte = { version = "0", default-features = false }
 radicula-process = { version = "0", registry = "perish" }
 radicula-config = { version = "0", registry = "perish" }

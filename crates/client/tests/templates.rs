@@ -159,7 +159,7 @@ fn navigation() {
     app.resize(Extent::new(20, 8).unwrap());
     let screen = picture(&app);
     let row: String = (0..20)
-        .map(|x| screen.cell(Point { x, y: 1 }).unwrap().text)
+        .map(|x| String::from(screen.cell(Point { x, y: 1 }).unwrap().text))
         .collect();
     assert!(row.contains("1:codex"), "navigation hidden: {row:?}");
 }
