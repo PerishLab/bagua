@@ -86,12 +86,66 @@ fn diagnostics() {
     });
     let mut state: wire::Diagnostics = serde_json::from_value(value.clone()).unwrap();
     assert!(!state.isolated);
+    assert_eq!(state.telemetry, None);
+    assert!(
+        serde_json::to_value(&state)
+            .unwrap()
+            .get("telemetry")
+            .is_none()
+    );
     state.isolated = true;
+    state.telemetry = Some(
+        serde_json::from_value(serde_json::json!({
+            "host": { "ticks": 3 }, "pty": { "tx": 4 }, "ipc": { "highwater": 5 }
+        }))
+        .unwrap(),
+    );
+    let telemetry = state.telemetry.as_ref().unwrap();
+    assert_eq!(telemetry.host.ticks, 3);
+    assert_eq!(telemetry.host.tick, wire::Histogram::default());
+    assert_eq!(telemetry.pty.tx, 4);
+    assert_eq!(telemetry.terminal, wire::Engine::default());
+    assert_eq!(telemetry.ipc.peak, 5);
     let encoded = serde_json::to_vec(&state).unwrap();
     assert_eq!(
         serde_json::from_slice::<wire::Diagnostics>(&encoded).unwrap(),
         state
     );
     value["unexpected"] = true.into();
+    assert!(serde_json::from_value::<wire::Diagnostics>(value.clone()).is_err());
+    value.as_object_mut().unwrap().remove("unexpected");
+    value["telemetry"] = serde_json::json!({ "host": { "unexpected": 1 } });
     assert!(serde_json::from_value::<wire::Diagnostics>(value).is_err());
+}
+
+#[test]
+fn quantiles() {
+    let mut histogram = wire::Histogram::default();
+    assert_eq!(histogram.quantile(500), 0);
+    histogram.record(0);
+    assert_eq!(histogram.quantile(500), 0);
+    for value in [2; 49]
+        .into_iter()
+        .chain([8; 45])
+        .chain([16; 4])
+        .chain([32_768])
+    {
+        histogram.record(value);
+    }
+    assert_eq!(histogram.samples, 100);
+    assert_eq!(histogram.total, 33_290);
+    assert_eq!(histogram.peak, 32_768);
+    assert_eq!(histogram.buckets[15], 1);
+    assert_eq!(histogram.quantile(0), 1);
+    assert_eq!(histogram.quantile(500), 3);
+    assert_eq!(histogram.quantile(950), 15);
+    assert_eq!(histogram.quantile(990), 31);
+    assert_eq!(histogram.quantile(1001), 32_768);
+    histogram.record(u64::MAX);
+    assert_eq!(histogram.total, u64::MAX);
+    assert_eq!(histogram.quantile(1000), u64::MAX);
+
+    let mut value = serde_json::to_value(histogram).unwrap();
+    value["unexpected"] = true.into();
+    assert!(serde_json::from_value::<wire::Histogram>(value).is_err());
 }

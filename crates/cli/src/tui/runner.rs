@@ -20,7 +20,7 @@ use protocol::{
     wire::{Message, Program},
 };
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -53,6 +53,7 @@ pub(super) struct Runner {
     next: u64,
     program: Option<Program>,
     jobs: BTreeMap<u64, Job>,
+    started: BTreeSet<Id>,
     launches: VecDeque<(Id, Option<String>)>,
     leader: bool,
     intents: VecDeque<routing::Deferred>,
@@ -84,6 +85,7 @@ impl Runner {
             next,
             program,
             jobs: BTreeMap::new(),
+            started: BTreeSet::new(),
             launches: VecDeque::new(),
             leader: false,
             intents: VecDeque::new(),
@@ -163,6 +165,7 @@ impl Runner {
                 }
                 continue;
             }
+            self.release();
             self.pending()?;
             if self.leaving.is_none() {
                 self.input(terminal)?;
@@ -260,10 +263,25 @@ impl Runner {
                 }
                 self.refused(*request);
             }
-            if let (Some(Job::Start(pane)), Err(fault)) = (self.jobs.get(request), result) {
-                self.app.reported(*pane, fault.clone());
+            match (self.jobs.get(request), result) {
+                (Some(Job::Start(pane)), Ok(())) => {
+                    self.started.insert(*pane);
+                }
+                (Some(Job::Start(pane)), Err(fault)) => {
+                    self.app.reported(*pane, fault.clone());
+                }
+                _ => {}
             }
             self.jobs.remove(request);
+        }
+        if let Message::Catalog(snapshot) = &message {
+            self.started.retain(|id| {
+                snapshot
+                    .sessions()
+                    .flat_map(|session| session.windows())
+                    .flat_map(|window| window.panes())
+                    .any(|pane| pane.id() == *id && pane.state() == workspace::State::Pending)
+            });
         }
         if matches!(message, Message::Lifecycle(_)) {
             self.restarting = true;

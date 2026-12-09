@@ -23,10 +23,11 @@ impl Runner {
         self.leader = false;
         let gesture = gesture?;
         if matches!(gesture, Gesture::Mount | Gesture::Links) {
-            if self.fenced() || !self.intents.is_empty() || self.recovery.is_some() {
-                return Err(Failure::Pending);
+            if self.idle() {
+                return self.app.handle(gesture);
             }
-            return self.app.handle(gesture);
+            self.stage(gesture)?;
+            return Ok(Vec::new());
         }
         if gesture == Gesture::Help {
             self.app.status(format!("Prefix: {} | defaults for keys without overrides: d/q detach, \\/- split, = window, Tab pane, w next, l links, m mount, r reload, PgUp/PgDn history, End live; bagua config lists binding overrides", self.config.prefix()));

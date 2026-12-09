@@ -1,11 +1,20 @@
 #[cfg(test)]
 mod checks;
 use crate::{Copy, Paint};
+use protocol::wire::Histogram;
 use std::{
     collections::VecDeque,
     io::{self, Write},
     time::{Duration, Instant},
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Metrics {
+    pub frames: u64,
+    pub bytes: u64,
+    pub splits: u64,
+    pub flush: Histogram,
+}
 
 #[derive(Default)]
 pub(super) struct Output {
@@ -15,6 +24,7 @@ pub(super) struct Output {
     copies: VecDeque<Copy>,
     bytes: usize,
     count: usize,
+    metrics: Metrics,
 }
 
 struct Writing {
@@ -56,7 +66,46 @@ impl Output {
         true
     }
 
+    pub fn pending(&self) -> bool {
+        self.active.is_some() || !self.copies.is_empty() || self.latest.is_some()
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        self.metrics
+    }
+
     pub fn flush(&mut self, writer: &mut impl Write) -> io::Result<()> {
+        if !self.pending() {
+            return Ok(());
+        }
+        let start = Instant::now();
+        let result = self.advance(writer);
+        self.metrics
+            .flush
+            .record(start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64);
+        result
+    }
+
+    fn advance(&mut self, writer: &mut impl Write) -> io::Result<()> {
+        for _ in 0..128 {
+            self.prepare();
+            let Some(active) = &mut self.active else {
+                break;
+            };
+            let Some(count) = active.write(writer)? else {
+                break;
+            };
+            self.metrics.bytes = self.metrics.bytes.saturating_add(count as u64);
+            if active.offset == active.bytes.len() {
+                self.complete();
+            } else if !active.reliable {
+                self.metrics.splits = self.metrics.splits.saturating_add(1);
+            }
+        }
+        Ok(())
+    }
+
+    fn prepare(&mut self) {
         if self.active.is_none() {
             self.active = self
                 .copies
@@ -84,26 +133,30 @@ impl Output {
                     })
                 });
         }
-        let Some(active) = &mut self.active else {
-            return Ok(());
-        };
-        if active.write(writer)? {
-            if active.reliable {
-                self.bytes -= active.bytes.len();
-                self.count -= 1;
-            } else {
-                self.baseline = active.paint.take();
-            }
-            self.active = None;
+    }
+
+    fn complete(&mut self) {
+        let active = self.active.take().unwrap();
+        if active.reliable {
+            self.bytes -= active.bytes.len();
+            self.count -= 1;
+        } else {
+            self.baseline = active.paint;
+            self.metrics.frames = self
+                .metrics
+                .frames
+                .saturating_add(u64::from(!active.bytes.is_empty()));
         }
-        Ok(())
     }
 
     pub fn drain(&mut self, writer: &mut impl Write) -> io::Result<()> {
         self.latest = None;
         let deadline = Instant::now() + Duration::from_millis(250);
-        while self.active.is_some() || !self.copies.is_empty() {
+        while self.pending() {
             self.flush(writer)?;
+            if !self.pending() {
+                break;
+            }
             if Instant::now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -117,29 +170,29 @@ impl Output {
 }
 
 impl Writing {
-    fn write(&mut self, writer: &mut impl Write) -> io::Result<bool> {
+    fn write(&mut self, writer: &mut impl Write) -> io::Result<Option<usize>> {
         let length = (self.bytes.len() - self.offset).min(65_536);
         if length == 0 {
-            return Ok(true);
+            return Ok(Some(0));
         }
         match writer.write(&self.bytes[self.offset..self.offset + length]) {
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::WriteZero,
-                    "terminal output closed",
-                ));
+            Ok(0) => Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "terminal output closed",
+            )),
+            Ok(count) => {
+                self.offset += count;
+                Ok(Some(count))
             }
-            Ok(count) => self.offset += count,
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
             {
-                return Ok(false);
+                Ok(None)
             }
-            Err(error) => return Err(error),
+            Err(error) => Err(error),
         }
-        Ok(self.offset == self.bytes.len())
     }
 }

@@ -1,5 +1,8 @@
+#[cfg(test)]
+mod checks;
+
 use super::{
-    ENTER, LEAVE,
+    ENTER, LEAVE, Metrics,
     console::{Handle, State, Writer, apply, mode, open, rename, title},
     output::Output,
 };
@@ -14,6 +17,7 @@ use windows_sys::Win32::System::Console::{
     ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, GetConsoleCP, GetConsoleOutputCP,
     GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, INPUT_RECORD, KEY_EVENT,
     LEFT_CTRL_PRESSED, RIGHT_CTRL_PRESSED, ReadConsoleInputW, SetConsoleCP, SetConsoleOutputCP,
+    WINDOW_BUFFER_SIZE_EVENT,
 };
 
 const UTF8: u32 = 65001;
@@ -41,6 +45,7 @@ pub struct Terminal {
     output: Output,
     pending: VecDeque<u8>,
     surrogate: Option<u16>,
+    resized: bool,
     active: bool,
 }
 
@@ -60,18 +65,23 @@ impl Terminal {
             outcp: unsafe { GetConsoleOutputCP() },
             title: title(),
         };
-        let mut terminal = Self {
+        let mut terminal = Self::attach(input, screen, state);
+        terminal.configure()?;
+        terminal.control(ENTER)?;
+        Ok(terminal)
+    }
+
+    fn attach(input: Handle, screen: Handle, state: State) -> Self {
+        Self {
             input,
             screen,
             state,
             output: Output::default(),
             pending: VecDeque::new(),
             surrogate: None,
+            resized: true,
             active: true,
-        };
-        terminal.configure()?;
-        terminal.control(ENTER)?;
-        Ok(terminal)
+        }
     }
 
     pub fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
@@ -125,6 +135,18 @@ impl Terminal {
     pub fn flush(&mut self) -> io::Result<()> {
         let mut writer = Writer(self.screen.0);
         self.output.flush(&mut writer)
+    }
+
+    pub fn writing(&self) -> bool {
+        self.output.pending()
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        self.output.metrics()
+    }
+
+    pub fn resized(&mut self) -> bool {
+        std::mem::take(&mut self.resized)
     }
 
     pub fn handle(&self) -> *mut std::ffi::c_void {
@@ -224,6 +246,10 @@ impl Terminal {
     }
 
     fn record(&mut self, record: &INPUT_RECORD) {
+        if record.EventType as u32 == WINDOW_BUFFER_SIZE_EVENT {
+            self.resized = true;
+            return;
+        }
         if record.EventType as u32 != KEY_EVENT {
             return;
         }

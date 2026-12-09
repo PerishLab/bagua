@@ -78,6 +78,10 @@ impl Runner {
         self.gate() != Gate::Open
     }
 
+    pub(super) fn idle(&self) -> bool {
+        !self.fenced() && self.intents.is_empty() && self.recovery.is_none()
+    }
+
     pub(super) fn release(&mut self) {
         let Some(fence) = &self.fence else { return };
         if !fence.finished

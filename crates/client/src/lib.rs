@@ -14,7 +14,7 @@ pub mod template;
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
-mod tty;
+pub mod tty;
 
 pub use app::App;
 pub use draw::Paint;
@@ -23,7 +23,7 @@ pub use keys::{Gesture, Keys, translate};
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
-pub use tty::Terminal;
+pub use tty::{Metrics, Terminal};
 
 use protocol::{Failure, Frame, Packet, Replica};
 use terminal::{Extent, Revision};

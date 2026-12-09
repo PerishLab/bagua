@@ -1,3 +1,4 @@
+use super::Telemetry;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: u64 = 0x6261_6775_615f_000d;
@@ -65,4 +66,6 @@ pub struct Diagnostics {
     pub draining: bool,
     #[serde(default)]
     pub isolated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<Box<Telemetry>>,
 }

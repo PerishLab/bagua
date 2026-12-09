@@ -1,14 +1,21 @@
-use super::{ENTER, LEAVE, output::Output};
+#[cfg(test)]
+mod checks;
+mod signal;
+
+use super::{ENTER, LEAVE, Metrics, output::Output};
 use rustix::fs::{Mode, OFlags};
+use signal::Resize;
 use std::{
     fs::File,
     io::{self, IsTerminal, Read, Write},
+    os::fd::{AsFd, BorrowedFd},
     time::{Duration, Instant},
 };
 
 pub struct Terminal {
     file: File,
     output: Output,
+    resize: Resize,
     active: bool,
 }
 
@@ -44,10 +51,12 @@ impl Terminal {
             OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
             Mode::empty(),
         )?;
+        let resize = Resize::install()?;
         crossterm::terminal::enable_raw_mode()?;
         let mut terminal = Self {
             file: file.into(),
             output: Output::default(),
+            resize,
             active: true,
         };
         terminal.control(ENTER)?;
@@ -56,6 +65,14 @@ impl Terminal {
 
     pub fn size(&self) -> io::Result<(u16, u16)> {
         crossterm::terminal::size()
+    }
+
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
+    }
+
+    pub fn resized(&mut self) -> bool {
+        self.resize.changed()
     }
 
     pub fn offer(&mut self, frame: Vec<u8>) -> io::Result<()> {
@@ -71,6 +88,14 @@ impl Terminal {
 
     pub fn flush(&mut self) -> io::Result<()> {
         self.output.flush(&mut self.file)
+    }
+
+    pub fn writing(&self) -> bool {
+        self.output.pending()
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        self.output.metrics()
     }
 
     pub fn finish(&mut self) -> io::Result<()> {
@@ -92,6 +117,9 @@ impl Terminal {
         }
         if let Err(error) = self.control(LEAVE) {
             failures.push(format!("display: {error}"));
+        }
+        if let Err(error) = self.resize.restore() {
+            failures.push(format!("resize signal: {error}"));
         }
         if failures.is_empty() {
             Ok(())
