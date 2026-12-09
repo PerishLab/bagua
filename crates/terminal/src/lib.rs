@@ -19,7 +19,7 @@ pub use links::hyperlink;
 pub use mouse::{Action, Button, Direction, Modifiers, Mouse, Point};
 pub use profile::{CELLS, CHUNK, COLUMNS, EXCLUDED, HISTORY, LINKS, PROFILE, ROWS, SOURCE};
 pub use screen::Snapshot;
-pub use screen::{Cell, Color, Cursor, Encoding, Modes, Style, Tracking};
+pub use screen::{Cell, Color, Cursor, Encoding, INLINE, Modes, Style, Text, Tracking};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {

@@ -129,20 +129,13 @@ mod tests {
     use super::{Summary, render, screen};
     use protocol::wire::Screen;
     use terminal::{
-        Cell, Color, Cursor, Encoding, Extent, Modes, Point, Revision, Style, Tracking,
+        Cell, Color, Cursor, Encoding, Extent, INLINE, Modes, Point, Revision, Style, Text,
+        Tracking,
     };
     use workspace::Id;
 
     fn blank() -> Style {
-        Style {
-            foreground: Color::Default,
-            background: Color::Default,
-            bold: false,
-            dim: false,
-            italic: false,
-            underline: false,
-            inverse: false,
-        }
+        Style::new()
     }
 
     fn cell(text: &str, width: u8) -> Cell {
@@ -232,5 +225,22 @@ mod tests {
         };
         let done = render(Some(&exited), Some(&state));
         assert!(done.starts_with("pane 6 | exited(0) | eof | io=closed | 6x3 | cursor 2,1\n"));
+    }
+
+    #[test]
+    fn wire() {
+        let mut style = Style::with(Color::Rgb(10, 20, 30), Color::Indexed(5));
+        style.emphasize(true);
+        style.invert(true);
+        let value = Cell {
+            text: Text::from("e\u{301}"),
+            width: 1,
+            style,
+            link: None,
+        };
+        let encoded = serde_json::to_string(&value).unwrap();
+        assert_eq!(serde_json::from_str::<Cell>(&encoded).unwrap(), value);
+        let oversized = format!("\"{}\"", "x".repeat(INLINE + 1));
+        assert!(serde_json::from_str::<Text>(&oversized).is_err());
     }
 }

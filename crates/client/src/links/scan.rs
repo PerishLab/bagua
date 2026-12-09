@@ -45,7 +45,7 @@ pub(super) fn scan(screen: &Screen, columns: Range<u16>, rows: Range<u16>) -> Ve
 }
 
 fn glyph(cell: &Cell) -> u8 {
-    match (cell.width, cell.text.as_str()) {
+    match (cell.width, cell.text.view()) {
         (0, _) => 0,
         (_, "") => EMPTY,
         (_, "│" | "║" | "┃" | "┆" | "┊") => BORDER,

@@ -1,6 +1,6 @@
 use crate::{Extent, Failure};
 
-pub const SOURCE: &str = "vt100:fb0f54ec7222f4805f33cd3ca530229e0a0fe6ad";
+pub const SOURCE: &str = "vte:0.15.0";
 pub const COLUMNS: u16 = 512;
 pub const ROWS: u16 = 256;
 pub const HISTORY: usize = 50_000;

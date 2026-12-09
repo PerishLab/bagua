@@ -65,7 +65,7 @@ pub fn text(screen: &Screen) -> String {
             if cell.text.is_empty() {
                 " "
             } else {
-                cell.text.as_str()
+                cell.text.view()
             }
         })
         .collect()

@@ -45,7 +45,7 @@ impl Theme {
 fn style(color: bool, background: u8, foreground: Option<u8>, active: bool) -> Style {
     let mut value = tone(color, background, active);
     if color && let Some(foreground) = foreground {
-        value.foreground = Color::Indexed(foreground);
+        value.paint(Color::Indexed(foreground));
     }
     value
 }

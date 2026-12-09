@@ -151,7 +151,7 @@ fn providers() {
     }
     let snapshot = screen.snapshot();
     let header: String = (0..100)
-        .map(|x| snapshot.cell(Point { x, y: 9 }).unwrap().text)
+        .map(|x| String::from(snapshot.cell(Point { x, y: 9 }).unwrap().text))
         .collect();
     assert!(header.starts_with("files "));
     assert!(header.ends_with(" History 10/50 "));

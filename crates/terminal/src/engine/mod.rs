@@ -1,10 +1,26 @@
-mod stream;
+mod codes;
+mod driver;
+mod erase;
+mod glyphs;
+mod grid;
+mod perform;
 
-use crate::{CHUNK, Extent, Failure, Input, Modes, Report, Revision, Snapshot, events, profile};
+use std::sync::Arc;
+
+pub(crate) use perform::Performer;
+
+use crate::screen::snapshot::State;
+use crate::{
+    CHUNK, Cursor, Extent, Failure, History, Input, Modes, Point, Report, Revision, Snapshot,
+    Style, events, profile,
+};
+use driver::Driver;
+use grid::Grid;
+use perform::Core;
 
 pub struct Engine {
-    parser: vt100::Parser<events::Events>,
-    stream: stream::Stream,
+    core: Core,
+    driver: Driver,
     extent: Extent,
     history: usize,
     revision: Revision,
@@ -19,14 +35,17 @@ impl Engine {
     pub fn bounded(extent: Extent, history: usize, bytes: usize) -> Result<Self, Failure> {
         profile::check(extent, history)?;
         Ok(Self {
-            parser: vt100::Parser::new_with_callbacks(
-                extent.height,
-                extent.width,
-                0,
-                events::Events::new(crate::History::new(history, bytes)?, extent.width()),
-            ),
+            core: Core {
+                primary: Grid::new(extent, true),
+                alternate: Grid::new(extent, false),
+                style: Style::new(),
+                modes: Modes::default(),
+                visible: true,
+                recent: None,
+                events: events::Events::new(History::new(history, bytes)?),
+            },
+            driver: Driver::new(),
             extent,
-            stream: stream::Stream::new(extent),
             history,
             revision: Revision::default(),
             epoch: 0,
@@ -47,21 +66,23 @@ impl Engine {
         }
         if !bytes.is_empty() {
             let revision = self.revision.next().ok_or(Failure::Revision)?;
-            self.epoch = self
-                .epoch
-                .checked_add(self.stream.process(&mut self.parser, bytes))
-                .ok_or(Failure::Revision)?;
-            let callbacks = self.parser.callbacks_mut();
-            if callbacks.synchronized {
-                callbacks.held = callbacks.held.saturating_add(bytes.len());
-                if callbacks.held > 65_536 {
-                    callbacks.synchronized = false;
-                    callbacks.held = 0;
+            let mut performer = Performer {
+                core: &mut self.core,
+                epochs: 0,
+                escaped: false,
+            };
+            self.driver.process(&mut performer, bytes);
+            let epochs = performer.epochs;
+            self.epoch = self.epoch.checked_add(epochs).ok_or(Failure::Revision)?;
+            if self.core.events.synchronized {
+                self.core.events.held = self.core.events.held.saturating_add(bytes.len());
+                if self.core.events.held > 65_536 {
+                    self.core.events.synchronize(false);
                 }
             }
             self.revision = revision;
         }
-        Ok(self.parser.callbacks_mut().take(self.revision))
+        Ok(self.core.events.take(self.revision))
     }
 
     pub fn resize(&mut self, extent: Extent) -> Result<Revision, Failure> {
@@ -71,11 +92,8 @@ impl Engine {
         }
         let revision = self.revision.next().ok_or(Failure::Revision)?;
         let epoch = self.epoch.checked_add(1).ok_or(Failure::Revision)?;
-        self.stream.resize(self.parser.screen(), extent);
-        self.parser
-            .screen_mut()
-            .set_size(extent.height, extent.width);
-        self.parser.callbacks_mut().columns = extent.width();
+        self.core.primary.resize(extent);
+        self.core.alternate.resize(extent);
         self.extent = extent;
         self.revision = revision;
         self.epoch = epoch;
@@ -83,18 +101,43 @@ impl Engine {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let screen = self.parser.screen();
+        let grid = self.core.grid();
+        let width = self.extent.width();
+        let cursor = Cursor {
+            position: Point {
+                x: grid.cursor.x.min(width - 1),
+                y: grid.cursor.y,
+            },
+            visible: self.core.visible,
+            pending: grid.cursor.x >= width,
+        };
+        let state = State {
+            cursor,
+            modes: self.modes(),
+            revision: self.revision,
+        };
         Snapshot::new(
-            screen.clone(),
-            self.revision,
-            self.history().clone(),
-            self.modes().keyboard,
+            Arc::clone(&grid.buffer),
+            state,
+            self.core.events.history.clone(),
         )
-        .attach(self.stream.table(screen))
     }
 
-    pub fn history(&self) -> &crate::History {
-        &self.parser.callbacks().history
+    pub fn dirty(&self, row: u16) -> Option<(u16, u16)> {
+        self.core
+            .grid()
+            .dirty
+            .get(usize::from(row))
+            .copied()
+            .flatten()
+    }
+
+    pub fn settle(&mut self) {
+        self.core.active().settle();
+    }
+
+    pub fn history(&self) -> &History {
+        &self.core.events.history
     }
 
     pub fn epoch(&self) -> u64 {
@@ -102,21 +145,21 @@ impl Engine {
     }
 
     pub fn trim(&mut self, bytes: usize) {
-        self.parser.callbacks_mut().history.trim(bytes);
+        self.core.events.history.trim(bytes);
     }
 
     pub fn budget(&mut self, bytes: usize) {
-        self.parser.callbacks_mut().history.budget(bytes);
+        self.core.events.history.budget(bytes);
     }
 
     pub fn modes(&self) -> Modes {
-        let mut modes = Modes::from(self.parser.screen());
-        modes.keyboard = self.parser.callbacks().keyboard.flags(modes.alternate);
+        let mut modes = self.core.modes;
+        modes.keyboard = self.core.events.keyboard.flags(modes.alternate);
         modes
     }
 
     pub fn synchronized(&self) -> bool {
-        self.parser.callbacks().synchronized
+        self.core.events.synchronized
     }
 
     pub fn encode(&self, input: Input<'_>) -> Result<Vec<u8>, Failure> {

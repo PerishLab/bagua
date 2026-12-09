@@ -7,7 +7,7 @@ fn text(fixture: &Fixture, pane: u64) -> String {
         .view(Id::new(pane).unwrap())
         .cells
         .iter()
-        .map(|cell| cell.text.as_str())
+        .map(|cell| cell.text.view())
         .collect()
 }
 

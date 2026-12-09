@@ -85,7 +85,11 @@ fn observation() {
     assert!(screen.contents().contains("cmd~sh"));
     assert!(screen.contents().contains("cwd~/safe/path"));
     assert_eq!(
-        screen.cell(Point { x: 0, y: 0 }).unwrap().style.background,
+        screen
+            .cell(Point { x: 0, y: 0 })
+            .unwrap()
+            .style
+            .background(),
         Color::Indexed(4)
     );
     assert_eq!(screen.cell(Point { x: 0, y: 1 }).unwrap().text, "c");
@@ -158,7 +162,7 @@ fn clipping() {
             .cell(Point { x: 0, y: 0 })
             .unwrap()
             .style
-            .background,
+            .background(),
         Color::Default
     );
     assert!(client::Status::new(&["clock".into()], "local", 15).is_err());
