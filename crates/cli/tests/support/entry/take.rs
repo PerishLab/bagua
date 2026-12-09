@@ -67,7 +67,7 @@ fn choice() {
     let mut observer = Peer::ordinary(&fixture, &[], Size::new(100, 24).unwrap());
     observer.until("[t] Take");
     observer.send(b"o");
-    observer.until("observe");
+    observer.until("Observe | bagua");
     assert_eq!(owner(&fixture), previous);
     observer.send(b"x");
     observer.until("requires the session controller");

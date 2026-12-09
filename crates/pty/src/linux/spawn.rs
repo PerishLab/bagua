@@ -44,8 +44,11 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
         .spawn()
         .map_err(|error| Failure::io(Stage::Launch, error))?;
     drop(command);
+    let pidfd = rustix::process::Pid::from_child(&child);
+    let pidfd = rustix::process::pidfd_open(pidfd, rustix::process::PidfdFlags::empty()).ok();
     Ok(Process {
         id: child.id(),
+        pidfd,
         master: Some(master),
         child: Some(child),
         exit: None,

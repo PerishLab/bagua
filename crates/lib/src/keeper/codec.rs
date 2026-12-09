@@ -19,6 +19,7 @@ pub(super) struct Pipe {
     incoming: Vec<u8>,
     outgoing: VecDeque<u8>,
     closed: bool,
+    decoded: usize,
 }
 
 impl Pipe {
@@ -30,6 +31,7 @@ impl Pipe {
             incoming: Vec::new(),
             outgoing: VecDeque::new(),
             closed: false,
+            decoded: 0,
         })
     }
 
@@ -40,6 +42,7 @@ impl Pipe {
             incoming: Vec::new(),
             outgoing: VecDeque::new(),
             closed: false,
+            decoded: 0,
         }
     }
 
@@ -57,13 +60,54 @@ impl Pipe {
         self.outgoing.is_empty()
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn event(&self, read: bool) -> rustix::event::PollFd<'_> {
+        use rustix::event::{PollFd, PollFlags};
+        let mut flags = PollFlags::empty();
+        flags.set(PollFlags::IN, read);
+        flags.set(PollFlags::OUT, !self.idle());
+        PollFd::new(&self.inner, flags)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn wait(&self, timeout: std::time::Duration) -> io::Result<()> {
+        crate::ipc::poll(&mut [self.event(true)], Some(timeout))?;
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    pub fn wait(&self, timeout: std::time::Duration) -> io::Result<()> {
+        if !self.ready() {
+            let mut events = Vec::new();
+            self.events(&mut events);
+            crate::ipc::windows::wait::wait(&events, Some(timeout))?;
+        }
+        Ok(())
+    }
+
+    pub fn decoded(&self) -> usize {
+        self.decoded
+    }
+
+    pub fn buffered(&self) -> bool {
+        self.incoming.get(..4).is_some_and(|header| {
+            let length = u32::from_be_bytes(header.try_into().unwrap()) as usize;
+            length == 0 || length > keeper::LIMIT || self.incoming.len() >= 4 + length
+        })
+    }
+
+    pub fn congested(&self) -> bool {
+        self.outgoing.len() >= 4 * super::ring::CAPACITY
+    }
+
     pub fn closed(&self) -> bool {
         self.closed
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     pub fn ready(&self) -> bool {
-        self.inner.ready() || (!self.inner.writing() && !self.outgoing.is_empty())
+        let writing = !self.inner.writing() && !self.outgoing.is_empty();
+        self.buffered() || self.inner.ready() || writing
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
@@ -140,7 +184,8 @@ impl Pipe {
         }
         let item =
             serde_json::from_slice(&self.incoming[4..4 + length]).map_err(io::Error::other)?;
-        self.incoming.drain(..4 + length);
+        self.decoded = 4 + length;
+        self.incoming.drain(..self.decoded);
         Ok(Some(item))
     }
 

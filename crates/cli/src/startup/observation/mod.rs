@@ -1,5 +1,6 @@
 pub(crate) mod event;
 mod hook;
+pub(crate) mod metrics;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests;
 
@@ -152,6 +153,7 @@ pub(crate) fn parent(command: &mut std::process::Command, frame: Option<&locus::
 pub(crate) fn host(service: &mut bagua::ipc::Service, frame: Option<&locus::Context>) {
     if let Some((engine, root)) = view() {
         let context = frame.unwrap_or(root).clone();
+        service.metrics(metrics::host(engine, context.clone()));
         service.events(move |event| event::native(engine, &context, event));
     }
 }

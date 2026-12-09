@@ -20,9 +20,11 @@ pub(super) struct Pane {
     pub fault: Option<Fault>,
     pub cleanup: Option<Fault>,
     pub bytes: u64,
+    pub encoded: u64,
     pub unsupported: u64,
     pub bells: u64,
-    pub held: u8,
+    pub held: Option<std::time::Instant>,
+    pub released: bool,
     pub retiring: bool,
     pub reported: bool,
 }
@@ -40,16 +42,26 @@ impl Pane {
             fault: None,
             cleanup: None,
             bytes: 0,
+            encoded: 0,
             unsupported: 0,
             bells: 0,
-            held: 0,
+            held: None,
+            released: false,
             retiring: false,
             reported: false,
         })
     }
 
+    pub fn receiving(&self) -> bool {
+        !self.eof && !self.retiring && self.replies.len() <= 65_536
+    }
+
+    pub fn release(&self) -> Option<std::time::Instant> {
+        self.held.filter(|_| !self.released)
+    }
+
     pub fn holding(&self) -> bool {
-        self.engine.synchronized() && self.held <= 8
+        self.engine.synchronized() && self.held.is_none_or(|at| std::time::Instant::now() < at)
     }
 
     pub fn dirty(&self, seen: Option<&terminal::Revision>) -> bool {

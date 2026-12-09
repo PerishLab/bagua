@@ -20,6 +20,7 @@ base64.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
 rustix.workspace = true
+signal-hook = "0.4"
 
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
 windows-sys.workspace = true

@@ -1,3 +1,4 @@
+pub(super) mod launch;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) mod mount;
 mod shell;
@@ -56,7 +57,8 @@ impl Host {
         let (session, window) = self.world.location(Target::Pane(id))?;
         let window = window.ok_or(Failure::Target)?;
         self.world.session(session).unwrap().require(actor)?;
-        if self.world.pane(id).unwrap().state() != State::Pending {
+        if self.world.pane(id).unwrap().state() != State::Pending || self.launches.contains_key(&id)
+        {
             return Err(Failure::Pending);
         }
         Ok((session, window))
@@ -109,7 +111,25 @@ impl Host {
             cwd: cwd.clone(),
             environment,
         };
-        match self.spawn(id, &prepared, size) {
+        if self.keeper.is_some() && self.socket.is_some() {
+            if let Err(fault) = self.starting(id, (actor, request), prepared, size) {
+                return self.started((actor, request), id, cwd, Err(fault));
+            }
+            return Ok(());
+        }
+        let result = self.spawn(&prepared, size);
+        self.started((actor, request), id, cwd, result)
+    }
+
+    fn started(
+        &mut self,
+        receipt: (Id, u64),
+        id: Id,
+        cwd: String,
+        result: Result<crate::keeper::Runner, protocol::wire::Fault>,
+    ) -> Result<(), Failure> {
+        let (actor, request) = receipt;
+        match result {
             Ok(process) => {
                 self.saved.insert(id, cwd);
                 self.panes.get_mut(&id).unwrap().process = Some(process);
@@ -128,15 +148,9 @@ impl Host {
 
     fn spawn(
         &self,
-        id: Id,
         program: &Program,
         size: pty::Size,
     ) -> Result<crate::keeper::Runner, protocol::wire::Fault> {
-        if let (Some(exe), Some(socket)) = (&self.keeper, &self.socket) {
-            let spec = crate::keeper::launch(program, size);
-            return crate::keeper::Client::spawn(exe, socket, id, &spec)
-                .map(crate::keeper::Runner::Kept);
-        }
         let environment: Vec<_> = program
             .environment
             .iter()
@@ -162,7 +176,7 @@ impl Host {
             panes: self.panes.len() as u32,
             draining: self.draining,
             isolated: self.isolated,
-            telemetry: None,
+            telemetry: Some(Box::new(self.telemetry())),
         };
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(actor, Message::Status { request, state })?;
@@ -175,6 +189,9 @@ impl Host {
         request: u64,
         policy: Option<protocol::wire::Policy>,
     ) -> Result<(), Failure> {
+        if !self.launches.is_empty() {
+            return Err(Failure::Pending);
+        }
         let mut handoff = false;
         if policy == Some(protocol::wire::Policy::Retain)
             && let Some(socket) = &self.socket
@@ -275,7 +292,15 @@ impl Host {
         let Some(client) = self.clients.get_mut(&actor) else {
             return Ok(());
         };
-        if client.push(message).is_err() {
+        let started = std::time::Instant::now();
+        let outcome = client.push(message);
+        self.telemetry
+            .ipc
+            .encode
+            .record(super::metrics::micros(started.elapsed()));
+        self.telemetry.ipc.peak = self.telemetry.ipc.peak.max(client.queued() as u64);
+        if outcome.is_err() {
+            self.telemetry.ipc.drops = self.telemetry.ipc.drops.saturating_add(1);
             self.disconnect(actor)?;
         }
         Ok(())

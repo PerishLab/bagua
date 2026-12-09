@@ -1,0 +1,96 @@
+use super::super::*;
+
+impl Runner {
+    fn deadline(&self, presentation: &Presentation) -> Option<Duration> {
+        let now = Instant::now();
+        let paint = (self.app.dirty() && !self.suspended).then(|| now + self.cadence(presentation));
+        let keyboard = (self.leaving.is_none()
+            && self.intents.len() < 64
+            && self.staged <= 65_536 - terminal::CHUNK)
+            .then(|| self.keyboard.deadline())
+            .flatten();
+        self.app
+            .deadline()
+            .into_iter()
+            .chain(keyboard)
+            .chain(paint)
+            .chain(self.activity)
+            .chain(self.resized.map(|resize| resize.at + flow::refresh::SETTLE))
+            .chain(
+                self.recovery
+                    .as_ref()
+                    .map(recovery::Recovery::deadline)
+                    .or_else(|| self.fence.as_ref().map(intent::Fence::deadline)),
+            )
+            .chain(self.leaving.map(|at| at + Duration::from_secs(10)))
+            .min()
+            .map(|at| at.saturating_duration_since(now))
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(in crate::tui::runner) fn pause(
+        &self,
+        terminal: &Terminal,
+        presentation: &Presentation,
+        signals: &crate::serve::Signals,
+    ) -> Result<(), Error> {
+        use rustix::event::{PollFd, PollFlags};
+        let mut events = vec![
+            self.channel.event(),
+            PollFd::from_borrowed_fd(signals.wake(), PollFlags::IN),
+            PollFd::from_borrowed_fd(terminal.resize(), PollFlags::IN),
+        ];
+        let mut tty = PollFlags::empty();
+        if self.leaving.is_none() {
+            tty |= PollFlags::IN;
+        }
+        if terminal.writing() {
+            tty |= PollFlags::OUT;
+        }
+        if !tty.is_empty() {
+            events.push(PollFd::from_borrowed_fd(terminal.fd(), tty));
+        }
+        bagua::ipc::poll(&mut events, self.deadline(presentation))?;
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    pub(in crate::tui::runner) fn pause(
+        &self,
+        terminal: &Terminal,
+        presentation: &Presentation,
+        signals: &crate::serve::Signals,
+    ) -> Result<(), Error> {
+        let mut sources = vec![signals.wake()];
+        if self.leaving.is_none() {
+            if terminal.ready() {
+                return Ok(());
+            }
+            sources.push(terminal.handle());
+        }
+        let timeout = self
+            .deadline(presentation)
+            .into_iter()
+            .chain(terminal.writing().then_some(flow::refresh::FRAME))
+            .min();
+        self.channel.wait(&sources, timeout)?;
+        Ok(())
+    }
+
+    pub(in crate::tui::runner) fn active(&mut self) {
+        if self.scope.is_some() {
+            self.activity
+                .get_or_insert_with(|| Instant::now() + Duration::from_secs(15));
+        }
+    }
+
+    pub(in crate::tui::runner) fn measure(&mut self, terminal: &Terminal) {
+        if self.activity.take().is_some()
+            && let Some(scope) = &self.scope
+        {
+            let current = terminal.metrics();
+            crate::observation::metrics::client(scope, current, self.measured);
+            self.measured = current;
+        }
+    }
+}

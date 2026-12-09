@@ -4,10 +4,12 @@ pub(crate) mod effects;
 pub(crate) mod foreground;
 mod history;
 mod input;
+mod metrics;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use action::mount;
 mod pane;
 mod publish;
+mod wait;
 
 use client::Client;
 use pane::Pane;
@@ -39,6 +41,9 @@ pub struct Host {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     mounts: mount::Mounts,
     world: World,
+    foreground: BTreeMap<Id, foreground::Pending>,
+    launches: BTreeMap<Id, action::launch::Launch>,
+    telemetry: protocol::wire::Telemetry,
     panes: BTreeMap<Id, Pane>,
     clients: BTreeMap<Id, Client>,
     next: u64,
@@ -46,6 +51,7 @@ pub struct Host {
     stopping: Option<(Id, u64)>,
     finished: bool,
     turn: usize,
+    publishing: bool,
     scope: [u8; 16],
     instance: [u8; 16],
     witness: Option<protocol::wire::Witness>,
@@ -171,24 +177,6 @@ impl Host {
         self.observer = Some(Box::new(observer));
     }
 
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    pub(crate) fn wake(&self, target: &mut Vec<*mut std::ffi::c_void>) -> bool {
-        if !self.closing.is_empty() {
-            return true;
-        }
-        for pane in self.panes.values() {
-            let Some(process) = &pane.process else {
-                continue;
-            };
-            let writing = !pane.input.is_empty() || !pane.replies.is_empty();
-            if process.readable() || (writing && process.writable()) {
-                return true;
-            }
-            process.events(target, writing);
-        }
-        false
-    }
-
     fn emit(&mut self, event: Event) {
         if let Some(observer) = &mut self.observer {
             observer(event);
@@ -246,18 +234,30 @@ impl Host {
     }
 
     pub fn tick(&mut self) -> Result<(), Failure> {
+        let started = std::time::Instant::now();
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         self.refresh()?;
+        self.launches()?;
         self.budget();
         self.pump()?;
+        self.contexts()?;
         self.settle()?;
         self.publish()?;
+        let revision = self.world.revision();
         self.reap()?;
+        self.publishing |= revision != self.world.revision();
+        self.telemetry.host.ticks = self.telemetry.host.ticks.saturating_add(1);
+        self.telemetry
+            .host
+            .tick
+            .record(metrics::micros(started.elapsed()));
         Ok(())
     }
 
     pub fn stopped(&self) -> bool {
-        self.stopping.is_some() && self.panes.values().all(|pane| pane.process.is_none())
+        self.stopping.is_some()
+            && self.launches.is_empty()
+            && self.panes.values().all(|pane| pane.process.is_none())
     }
 
     pub fn outcome(&self) -> Result<(), protocol::wire::Fault> {
@@ -275,12 +275,14 @@ impl Host {
         if self.mounts.pending(actor) {
             return true;
         }
-        self.closing.iter().any(|item| item.actor == actor)
-            || self
-                .clients
-                .get(&actor)
-                .is_some_and(|client| !client.wanted.is_empty() || client.history.is_some())
-            || self.panes.values().any(|pane| pane.pending(actor))
+        let process = self.launches.values().any(|launch| launch.actor == actor)
+            || self.foreground.values().any(|query| query.actor == actor)
+            || self.closing.iter().any(|item| item.actor == actor);
+        let presentation = self
+            .clients
+            .get(&actor)
+            .is_some_and(|client| !client.wanted.is_empty() || client.history.is_some());
+        process || presentation || self.panes.values().any(|pane| pane.pending(actor))
     }
 
     pub fn output(&mut self, actor: Id) -> Option<&[u8]> {
@@ -288,8 +290,10 @@ impl Host {
     }
 
     pub fn consume(&mut self, actor: Id, count: usize) {
-        if let Some(client) = self.clients.get_mut(&actor) {
-            client.consume(count);
+        if let Some(client) = self.clients.get_mut(&actor)
+            && client.consume(count)
+        {
+            self.telemetry.ipc.partials = self.telemetry.ipc.partials.saturating_add(1);
         }
     }
 

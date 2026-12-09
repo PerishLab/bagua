@@ -28,6 +28,22 @@ fn copying(target: &str) {
     assert!(!peer.output.windows(5).any(|bytes| bytes == b"\x1b]52;"));
     peer.send(b"\x1b[<0;1;1M\x1b[<32;5;1M\x1b[<0;5;1m");
     peer.until("Copied 5 bytes locally");
+    if target == "osc52" {
+        let expected = b"\x1b]52;c;aGVsbG8=\x1b\\";
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !peer
+            .output
+            .windows(expected.len())
+            .any(|bytes| bytes == expected)
+        {
+            assert!(
+                Instant::now() < deadline,
+                "OSC 52 did not arrive before detach"
+            );
+            peer.pump();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
     peer.detach();
     let copies: Vec<_> = peer
         .output

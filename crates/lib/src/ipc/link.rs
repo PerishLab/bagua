@@ -14,6 +14,7 @@ pub(super) struct Link {
     stream: UnixStream,
     decoder: Decoder,
     ended: bool,
+    received: bool,
     progress: Instant,
 }
 
@@ -24,6 +25,7 @@ impl Link {
             stream,
             decoder: Decoder::new(REQUEST),
             ended: false,
+            received: false,
             progress: Instant::now(),
         })
     }
@@ -44,7 +46,9 @@ impl Link {
                 Err(error) => return Err(error),
             }
         }
-        if let Some(request) = self.read()? {
+        let request = self.read()?;
+        self.received = request.is_some();
+        if let Some(request) = request {
             host.submit(actor, request).map_err(super::error)?;
         }
         let queued = !matches!(
@@ -54,13 +58,34 @@ impl Link {
         if self.ended && !queued {
             return Ok(false);
         }
-        if self.progress.elapsed() > Duration::from_secs(10) && queued {
+        if self.progress.elapsed() >= Duration::from_secs(10) && queued {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "connection made no IO progress",
             ));
         }
         Ok(true)
+    }
+
+    pub fn event(&self, host: &Host, actor: Id) -> Option<rustix::event::PollFd<'_>> {
+        use rustix::event::{PollFd, PollFlags};
+        let mut flags = PollFlags::empty();
+        if !self.ended {
+            flags |= PollFlags::IN;
+        }
+        if !host.idle(actor) {
+            flags |= PollFlags::OUT;
+        }
+        (!flags.is_empty()).then(|| PollFd::new(&self.stream, flags))
+    }
+
+    pub fn ready(&self) -> bool {
+        self.received
+    }
+
+    pub fn deadline(&self, host: &Host, actor: Id) -> Option<Instant> {
+        (!self.decoder.empty() || host.pending(actor) || !host.idle(actor))
+            .then(|| self.progress + Duration::from_secs(10))
     }
 
     fn read(&mut self) -> io::Result<Option<Request>> {

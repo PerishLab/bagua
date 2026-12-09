@@ -34,15 +34,15 @@ impl Runner {
         self.leaving.is_none() && self.restarting && self.endpoint.is_some()
     }
 
-    pub(super) fn exchange(&mut self) -> Result<(), crate::error::Error> {
+    pub(super) fn exchange(&mut self) -> Result<bool, crate::error::Error> {
         self.channel.flush()?;
         for _ in 0..8 {
             let Some(message) = self.channel.receive()? else {
-                break;
+                return Ok(false);
             };
             self.receive(message)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn rejoin(

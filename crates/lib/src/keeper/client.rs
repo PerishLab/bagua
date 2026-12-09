@@ -11,15 +11,22 @@ use std::{
 };
 use workspace::Id;
 
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests;
+
 pub(crate) struct Client {
     path: PathBuf,
     instance: [u8; 16],
     pipe: Pipe,
     output: VecDeque<u8>,
+    more: bool,
     eof: bool,
     exit: Option<Exit>,
     fault: Option<Fault>,
     retiring: bool,
+    encoded: u64,
+    describing: bool,
+    context: Option<Result<Foreground, Fault>>,
 }
 
 impl Client {
@@ -61,18 +68,20 @@ impl Client {
         if version != keeper::VERSION || instance != expected {
             return Err(protocol::Failure::Version.into());
         }
-        let mut client = Self {
+        Ok(Self {
             path: path.into(),
             instance,
             pipe,
             output: VecDeque::new(),
+            more: false,
             eof: false,
             exit: exited.map(exit),
             fault: None,
             retiring: false,
-        };
-        client.poll();
-        Ok(client)
+            encoded: 0,
+            describing: false,
+            context: None,
+        })
     }
 
     pub fn record(&self) -> workspace::Keeper {
@@ -94,9 +103,11 @@ impl Client {
         self.poll();
         if !self.output.is_empty() {
             let count = buf.len().min(self.output.len());
-            for slot in buf.iter_mut().take(count) {
-                *slot = self.output.pop_front().unwrap();
-            }
+            let (first, second) = self.output.as_slices();
+            let split = first.len().min(count);
+            buf[..split].copy_from_slice(&first[..split]);
+            buf[split..count].copy_from_slice(&second[..count - split]);
+            self.output.drain(..count);
             return Ok(Transfer::Bytes(count));
         }
         if let Some(fault) = self.fault.take() {
@@ -113,6 +124,7 @@ impl Client {
         if self.pipe.closed() || self.eof {
             return Ok(Transfer::Eof);
         }
+        let bytes = &bytes[..bytes.len().min(pty::CHUNK)];
         self.pipe
             .send(&keeper::Request::Input(bytes.to_vec()))
             .map_err(native)?;
@@ -136,6 +148,7 @@ impl Client {
             return Ok(());
         }
         self.retiring = true;
+        self.output.clear();
         let _ = self.pipe.send(&keeper::Request::Terminate);
         let _ = self.pipe.flush();
         Ok(())
@@ -153,34 +166,34 @@ impl Client {
         Ok(self.exit)
     }
 
-    pub fn context(&mut self) -> Result<Foreground, Fault> {
-        self.pipe.send(&keeper::Request::Context).map_err(native)?;
-        let _ = self.pipe.flush();
-        let deadline = Instant::now() + Duration::from_millis(500);
-        while Instant::now() < deadline {
-            let _ = self.pipe.flush();
-            while let Ok(Some(event)) = self.pipe.next::<keeper::Event>() {
-                if let keeper::Event::Context(result) = event {
-                    return result;
-                }
-                self.ingest(event);
-            }
-            if self.pipe.closed() {
-                return Err(protocol::Failure::Unavailable.into());
-            }
-            std::thread::sleep(Duration::from_millis(2));
+    pub fn describe(&mut self) -> Result<(), Fault> {
+        if self.describing || self.pipe.closed() || self.retiring {
+            return Err(protocol::Failure::Unavailable.into());
         }
-        Err(protocol::Failure::Unavailable.into())
+        self.pipe.send(&keeper::Request::Context).map_err(native)?;
+        self.describing = true;
+        self.context = None;
+        let _ = self.pipe.flush();
+        Ok(())
+    }
+
+    pub fn context(&mut self) -> Option<Result<Foreground, Fault>> {
+        self.context.take().or_else(|| {
+            self.pipe
+                .closed()
+                .then(|| Err(protocol::Failure::Unavailable.into()))
+        })
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    pub fn readable(&self) -> bool {
-        !self.output.is_empty() || self.pipe.ready() || self.pipe.closed()
+    pub fn readable(&self, output: bool) -> bool {
+        let ready = !self.saturated() && self.pipe.ready();
+        self.buffered(output) || ready || self.pipe.closed()
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     pub fn writable(&self) -> bool {
-        !self.pipe.closed()
+        !self.pipe.closed() && self.pipe.idle()
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
@@ -188,10 +201,40 @@ impl Client {
         self.pipe.events(target);
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn event(&self) -> Option<rustix::event::PollFd<'_>> {
+        let read = !self.saturated();
+        (read || !self.pipe.idle()).then(|| self.pipe.event(read))
+    }
+
+    pub fn encoded(&self) -> u64 {
+        self.encoded
+    }
+
+    pub fn buffered(&self, output: bool) -> bool {
+        let transport = !self.saturated() && (self.more || self.pipe.buffered());
+        transport || (output && !self.output.is_empty())
+    }
+
+    fn saturated(&self) -> bool {
+        !self.retiring && self.output.len() >= super::ring::CAPACITY
+    }
+
     fn poll(&mut self) {
         let _ = self.pipe.flush();
-        while let Ok(Some(event)) = self.pipe.next::<keeper::Event>() {
+        self.more = false;
+        for index in 0..16 {
+            if self.saturated() {
+                break;
+            }
+            let Ok(Some(event)) = self.pipe.next::<keeper::Event>() else {
+                break;
+            };
+            if matches!(event, keeper::Event::Output(_)) {
+                self.encoded = self.encoded.saturating_add(self.pipe.decoded() as u64);
+            }
             self.ingest(event);
+            self.more = index == 15;
         }
         if self.pipe.closed() {
             self.eof = true;
@@ -200,10 +243,15 @@ impl Client {
 
     fn ingest(&mut self, event: keeper::Event) {
         match event {
-            keeper::Event::Output(bytes) => self.output.extend(bytes),
+            keeper::Event::Output(bytes) if !self.retiring => self.output.extend(bytes),
+            keeper::Event::Output(_) => {}
             keeper::Event::Eof => self.eof = true,
             keeper::Event::Exit(value) => self.exit = Some(exit(value)),
             keeper::Event::Fault(value) => self.fault = Some(value),
+            keeper::Event::Context(result) if self.describing => {
+                self.describing = false;
+                self.context = Some(result);
+            }
             keeper::Event::Hello { .. } | keeper::Event::Context(_) => {}
         }
     }
@@ -225,7 +273,8 @@ fn wait(pipe: &mut Pipe, deadline: Instant) -> Result<keeper::Event, Fault> {
         if pipe.closed() {
             return Err(protocol::Failure::Unavailable.into());
         }
-        std::thread::sleep(Duration::from_millis(5));
+        pipe.wait(deadline.saturating_duration_since(Instant::now()))
+            .map_err(native)?;
     }
     Err(protocol::Failure::Unavailable.into())
 }

@@ -36,6 +36,16 @@ impl Keyboard {
         }
     }
 
+    pub fn deadline(&self) -> Option<Instant> {
+        let framing = matches!(self.bytes.get(1), Some(b'[' | b'O'));
+        let delay = if framing {
+            self.delay.max(Duration::from_millis(50))
+        } else {
+            self.delay
+        };
+        self.escape.map(|at| at + delay)
+    }
+
     pub fn delay(&mut self, delay: Duration) {
         self.delay = delay;
     }

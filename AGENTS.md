@@ -46,6 +46,8 @@ host 拥有权威终端状态，client 绘制。不得为迁就慢 client 丢弃
 
 wire13 增加 `Command::Shell { pane, cwd }`，携带显式 header 边、automatic-name 标志、每次运行的 host `instance` nonce、`CompatibilityWitness`（`schema`、`min`、`release`）、分平台 `Upgrade` 能力、可靠 `Message::Lifecycle`、`Command::Status` 与 `Command::Drain`。Windows host 在 `Hello` 与 `Status` 依据自身会话报告 `isolated`，Session 0 为 true。客户端状态栏显示 `[session-0]`，模板字段 `host.isolated` 在隔离时为 `1`，其余为空。默认 `enter` 附着在 OS peer 认证与 `CompatibilityWitness` 匹配时允许跨二进制 attach，并露出 `[host-drift]`；`--strict-image` 强制精确可执行文件身份，缺失或不匹配 witness 闭失败。
 
+`status` 的 `Diagnostics.telemetry` 报告 host、PTY 传输、terminal 与 IPC 的进程内数值计数和延迟直方图。启用 `[locus]` 后，host 和交互 client 在 15 秒活动窗口及正常退出时提交数值计数与分位数，空闲窗口不提交指标。Linux 由文件描述符与工作截止时间唤醒，Windows 等待全部活跃原生事件。keeper Describe 在 host 上有界异步完成。
+
 ### 终端、PTY、历史与平台
 
 `PROFILE`、`EXCLUDED`、资源常量与可执行测试拥有精确 VT 范围。依赖关闭增长中的 OSC buffer；未经资源契约再资格不得传递启用该 feature。受限 `OSC 8` 超链接旁路仅接纳 `<= 2048` 字节、纯可打印 ASCII（排除空白、控制字节、`\x1b` 与 `\`）的 `http://` 与 `https://` URI，按每屏最多 `64` 条去重并在未引用槽回收后再拒绝超限链接。隔离 callback adapter 只保留上游 trait 签名；event 与 query 策略留在该 Ectropy 边界外的 Bagua 源码。完整 grapheme shaping、history reflow、DECAWM 切换以及超出已声明 flag-1 子集的键盘增强不在当前 profile 内；保留显式不支持报告与拒绝，不得声称完整 VT 覆盖。

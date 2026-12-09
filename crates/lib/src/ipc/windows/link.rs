@@ -15,6 +15,8 @@ pub(super) struct Link {
     stream: Duplex,
     decoder: Decoder,
     ended: bool,
+    received: bool,
+    sent: bool,
     progress: Instant,
 }
 
@@ -24,6 +26,8 @@ impl Link {
             stream: Duplex::new(handle)?,
             decoder: Decoder::new(REQUEST),
             ended: false,
+            received: false,
+            sent: false,
             progress: Instant::now(),
         })
     }
@@ -32,17 +36,19 @@ impl Link {
         if !self.flush(host, actor)? {
             return Ok(false);
         }
-        if let Some(request) = self.read()? {
+        let request = self.read()?;
+        self.received = request.is_some();
+        if let Some(request) = request {
             host.submit(actor, request).map_err(crate::ipc::error)?;
         }
         let queued = !matches!(
             (self.decoder.empty(), host.pending(actor), host.idle(actor)),
             (true, false, true)
-        );
+        ) || self.writing();
         if self.ended && !queued {
             return Ok(false);
         }
-        if self.progress.elapsed() > Duration::from_secs(10) && queued {
+        if self.progress.elapsed() >= Duration::from_secs(10) && queued {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "connection made no IO progress",
@@ -55,6 +61,7 @@ impl Link {
         if !host.connected(actor) {
             return Ok(false);
         }
+        self.sent = false;
         self.stream.flush()?;
         if let Some(bytes) = host.output(actor) {
             let length = bytes.len().min(65_536);
@@ -62,6 +69,7 @@ impl Link {
                 Ok(0) => return Ok(false),
                 Ok(count) => {
                     host.consume(actor, count);
+                    self.sent = true;
                     self.progress = Instant::now();
                 }
                 Err(error) if transient(&error) => {}
@@ -72,7 +80,8 @@ impl Link {
     }
 
     pub fn ready(&self, host: &Host, actor: Id) -> bool {
-        if self.stream.ready() || !self.decoder.empty() {
+        let progress = self.received || self.sent;
+        if progress || (!self.ended && self.stream.ready()) {
             return true;
         }
         !self.stream.writing() && !host.idle(actor)
@@ -86,12 +95,28 @@ impl Link {
         self.stream.writing()
     }
 
+    pub fn deadline(&self, host: &Host, actor: Id) -> Option<Instant> {
+        let inbound = !self.decoder.empty() || host.pending(actor);
+        (inbound || !host.idle(actor) || self.writing())
+            .then(|| self.progress + Duration::from_secs(10))
+    }
+
     fn read(&mut self) -> io::Result<Option<Request>> {
-        if let Some(request) = self.decoder.take().map_err(crate::ipc::error)? {
-            return Ok(Some(request));
-        }
-        if !self.ended {
-            let mut bytes = [0; 4096];
+        let mut bytes = [0; 4096];
+        loop {
+            if let Some(request) = self.decoder.take().map_err(crate::ipc::error)? {
+                return Ok(Some(request));
+            }
+            if self.ended {
+                return if self.decoder.empty() {
+                    Ok(None)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "incomplete request frame",
+                    ))
+                };
+            }
             let length = self.decoder.room().min(bytes.len());
             match self.stream.read(&mut bytes[..length]) {
                 Ok(0) => self.ended = true,
@@ -101,18 +126,11 @@ impl Link {
                         .map_err(crate::ipc::error)?;
                     self.progress = Instant::now();
                 }
-                Err(error) if transient(&error) => {}
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
                 Err(error) => return Err(error),
             }
         }
-        let request = self.decoder.take().map_err(crate::ipc::error)?;
-        if self.ended && request.is_none() && !self.decoder.empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "incomplete request frame",
-            ));
-        }
-        Ok(request)
     }
 }
 

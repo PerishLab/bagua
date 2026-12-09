@@ -71,6 +71,10 @@ impl Terminal {
         self.file.as_fd()
     }
 
+    pub fn resize(&self) -> BorrowedFd<'_> {
+        self.resize.fd()
+    }
+
     pub fn resized(&mut self) -> bool {
         self.resize.changed()
     }
@@ -118,9 +122,7 @@ impl Terminal {
         if let Err(error) = self.control(LEAVE) {
             failures.push(format!("display: {error}"));
         }
-        if let Err(error) = self.resize.restore() {
-            failures.push(format!("resize signal: {error}"));
-        }
+        self.resize.restore();
         if failures.is_empty() {
             Ok(())
         } else {

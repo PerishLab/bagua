@@ -1,4 +1,4 @@
-use super::Runner;
+use super::{Presentation, Runner};
 use crate::error::Error;
 use client::{Gesture, Terminal};
 use crossterm::event::{Event, KeyEventKind};
@@ -59,29 +59,38 @@ impl Runner {
         Ok(Vec::new())
     }
 
-    pub(super) fn input(&mut self, terminal: &mut Terminal) -> Result<(), Error> {
+    pub(super) fn input(
+        &mut self,
+        terminal: &mut Terminal,
+        presentation: &mut Presentation,
+    ) -> Result<bool, Error> {
         let mut bytes = [0; 4096];
         let length = self.keyboard.room().min(bytes.len());
         let count = terminal.read(&mut bytes[..length])?;
         self.keyboard.push(&bytes[..count])?;
         for _ in 0..16 {
             if self.intents.len() >= 64 || self.staged > 65_536 - terminal::CHUNK {
-                break;
+                return Ok(false);
             }
             match self.keyboard.next(Instant::now()) {
-                Some(Ok(event)) => self.event(event)?,
+                Some(Ok(event)) => {
+                    self.active();
+                    presentation.input(Instant::now());
+                    self.event(event)?;
+                }
                 Some(Err(error)) => {
+                    presentation.input(Instant::now());
                     self.leader = false;
                     self.app.prefix(None);
                     self.app.error(notice(error));
                 }
-                None => break,
+                None => return Ok(false),
             }
             if self.leaving.is_some() {
-                break;
+                return Ok(false);
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

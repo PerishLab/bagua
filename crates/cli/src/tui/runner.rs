@@ -74,6 +74,8 @@ pub(super) struct Runner {
     endpoint: Option<std::path::PathBuf>,
     image: Option<protocol::wire::Image>,
     restarting: bool,
+    activity: Option<Instant>,
+    measured: client::Metrics,
 }
 
 impl Runner {
@@ -106,6 +108,8 @@ impl Runner {
             endpoint: None,
             image: None,
             restarting: false,
+            activity: None,
+            measured: client::Metrics::default(),
         }
     }
 
@@ -119,8 +123,16 @@ impl Runner {
         self
     }
 
-    pub fn run(&mut self, terminal: &mut Terminal, stop: &AtomicBool) -> Result<(), Error> {
-        let result = self.drive(terminal, stop);
+    pub fn run(
+        &mut self,
+        terminal: &mut Terminal,
+        stop: &AtomicBool,
+        signals: &crate::serve::Signals,
+    ) -> Result<(), Error> {
+        let result = self.drive(terminal, stop, signals);
+        if result.is_ok() {
+            self.measure(terminal);
+        }
         crate::observation::event::Scope(self.scope.as_ref()).closing(
             [
                 self.jobs.len(),
@@ -133,7 +145,12 @@ impl Runner {
         result
     }
 
-    fn drive(&mut self, terminal: &mut Terminal, stop: &AtomicBool) -> Result<(), Error> {
+    fn drive(
+        &mut self,
+        terminal: &mut Terminal,
+        stop: &AtomicBool,
+        signals: &crate::serve::Signals,
+    ) -> Result<(), Error> {
         let mut presentation = Presentation::new(Instant::now() - Duration::from_secs(1));
         while !stop.load(Ordering::Relaxed) {
             self.recover()?;
@@ -148,7 +165,7 @@ impl Runner {
             }
             if self
                 .leaving
-                .is_some_and(|started| started.elapsed() > Duration::from_secs(10))
+                .is_some_and(|started| started.elapsed() >= Duration::from_secs(10))
             {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
@@ -156,43 +173,54 @@ impl Runner {
                 )
                 .into());
             }
-            if let Err(error) = self.exchange() {
-                if !self.recoverable() {
-                    return Err(error);
+            let incoming = match self.exchange() {
+                Ok(more) => more,
+                Err(error) => {
+                    if !self.recoverable() {
+                        return Err(error);
+                    }
+                    if !self.rejoin(terminal, stop)? {
+                        break;
+                    }
+                    continue;
                 }
-                if !self.rejoin(terminal, stop)? {
-                    break;
-                }
-                continue;
-            }
+            };
+            let sequence = self.next;
             self.release();
             self.pending()?;
-            if self.leaving.is_none() {
-                self.input(terminal)?;
-            }
+            let input = self.leaving.is_none() && self.input(terminal, &mut presentation)?;
             self.release();
             self.drain()?;
-            self.pending()?;
-            self.channel.flush()?;
-            let size = terminal.size()?;
+            let resized = terminal.resized();
             if self.size == (0, 0) {
-                self.viewport(size);
+                self.viewport(terminal.size()?);
                 self.resized = None;
                 self.report()?;
-            } else if size != self.size {
-                self.resize(size);
+            } else if resized {
+                self.resize(terminal.size()?);
             }
             self.sizing()?;
+            self.pending()?;
+            self.channel.flush()?;
             if self.app.dirty() && !self.suspended && self.cadence(&presentation).is_zero() {
                 terminal.present(self.app.paint()?)?;
                 self.app.clean();
                 presentation.paint(self.size, Instant::now());
             }
+            self.copies(terminal);
             terminal.flush()?;
-            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-            self.pause(terminal, &presentation);
-            #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
-            std::thread::sleep(Duration::from_millis(2));
+            if self.activity.is_some_and(|at| Instant::now() >= at) {
+                self.measure(terminal);
+            }
+            if self.leaving.is_some() && self.settled() {
+                break;
+            }
+            let ready = incoming || input || self.next != sequence;
+            let closed = self.leaving.is_none() && self.app.done();
+            let copying = self.app.copying().is_some() && !terminal.writing();
+            if !ready && !closed && !copying {
+                self.pause(terminal, &presentation, signals)?;
+            }
         }
         self.copies(terminal);
         if self.app.copying().is_some() {
@@ -202,25 +230,6 @@ impl Runner {
             .into());
         }
         Ok(())
-    }
-
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    fn pause(&self, terminal: &Terminal, presentation: &Presentation) {
-        if self.leaving.is_none() && terminal.ready() {
-            return;
-        }
-        let timeout = if self.app.dirty() && !self.suspended {
-            self.cadence(presentation)
-                .clamp(Duration::from_millis(1), flow::refresh::FRAME)
-        } else {
-            flow::refresh::FRAME
-        };
-        let console = if self.leaving.is_none() {
-            terminal.handle()
-        } else {
-            std::ptr::null_mut()
-        };
-        self.channel.wait(console, timeout);
     }
 
     fn copies(&mut self, terminal: &mut Terminal) {
@@ -285,6 +294,9 @@ impl Runner {
         }
         if matches!(message, Message::Lifecycle(_)) {
             self.restarting = true;
+        }
+        if matches!(message, Message::Screen { .. } | Message::History { .. }) {
+            self.active();
         }
         self.app.accept(message)?;
         if rejected {

@@ -17,6 +17,10 @@ impl App {
         }
     }
 
+    pub fn deadline(&self) -> Option<Instant> {
+        self.next.into_iter().chain(self.expires).min()
+    }
+
     pub fn tick(&mut self, now: Instant, wall: SystemTime) {
         self.now = now;
         if self.expires.is_some_and(|expires| now >= expires) {
