@@ -66,7 +66,7 @@ socket 位于显式提供的规范私有用户目录。peer 身份来自 OS：Li
 
 ### 客户端呈现、输入、绘制与模板
 
-交互 client 经同一本地 protocol 消费 typed 完整 snapshot。replica 在安装前校验 target、dimensions、cells、受限 `links` 表与 revision。pane 退役永不复活显示。selection 冻结本地副本，永不写 host 状态。本地 copy buffer 不是 OS clipboard 主张。client 输出由 typed cell/style 生成，并以检查过的边界裁剪；行级 `OSC 8` 绘制仅对已校验 `http`/`https` 槽发出配对超链接，并在无链接单元格、分屏边框、浮层与行尾无条件闭合。原始 PTY 数据与未清洗 host escape 字符串永不穿到外层终端。input、pending request 与 output 各自独立有界；仅 presentation 合并；相邻未发送文本可批量但不改字节序。正常/错误清理恢复终端 mode。client 死亡不得退役被托管进程。外层终端选用普通现代 UTF-8 VT/SGR-mouse；不资格每一个模拟器、扩展键协议或不受支持的 shaping。其他原生平台需要各自证据。
+交互 client 经同一本地 protocol 消费 typed 完整 snapshot。replica 在安装前校验 target、dimensions、cells、受限 `links` 表与 revision。pane 退役永不复活显示。selection 冻结本地副本，永不写 host 状态。本地 copy buffer 不是 OS clipboard 主张。client 输出由 typed cell/style 生成，并以检查过的边界裁剪；行级 `OSC 8` 绘制仅对已校验 `http`/`https` 槽发出配对超链接，并在无链接单元格、分屏边框、浮层与行尾无条件闭合。原始 PTY 数据与未清洗 host escape 字符串永不穿到外层终端。input、pending request 与 output 各自独立有界；仅 presentation 合并；相邻未发送文本可批量但不改字节序。交互 client 禁报外层 focus 并在输入端静默忽略未请求的外层 focus 报告；正常/错误清理恢复终端 mode，Windows 上同时在进入时设置静态标题并在退出时恢复原控制台标题。client 死亡不得退役被托管进程。外层终端选用普通现代 UTF-8 VT/SGR-mouse；不资格每一个模拟器、扩展键协议或不受支持的 shaping。其他原生平台需要各自证据。
 
 prefix 字面发送、release、paste 与畸形输入有不同状态迁移。terminal 拥有每 pane 键盘 mode、独立有界 primary/alternate 栈，以及对 typed key 的新鲜编码。push/set 只采纳受支持的 flag-1 mask（含组合）；query 报告实际 flags；含未知位的请求仍算不受支持。对该 mask 适用有效 replace/set/clear；畸形形式保持状态不变。flag-1 支持不得声称其他 enhancement flag 或未检查的 raw transport。内部应用协商只对其拥有的 PTY 产生回复。交互 client 独立 push/pop 外层终端 mode；被托管 escape 字符串永不穿越该边界。自动焦点更新在无需清除暂停 history 或 selection 时保留无关 client 反馈。
 

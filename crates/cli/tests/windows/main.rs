@@ -5,6 +5,7 @@ mod inspect;
 mod job;
 mod peer;
 mod shell;
+mod tty;
 mod upgrade;
 
 use bagua::ipc::{Connection, Service};
