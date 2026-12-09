@@ -242,3 +242,46 @@ fn framing() {
     ));
     assert!(keyboard.next(now).is_none());
 }
+
+#[test]
+fn focus() {
+    let now = Instant::now();
+    let mut keyboard = Keyboard::default();
+    for sequence in [b"\x1b[I".as_slice(), b"\x1b[O"] {
+        for byte in sequence {
+            keyboard.push(&[*byte]).unwrap();
+            assert!(keyboard.next(now).is_none());
+        }
+    }
+    let stream = b"\x1b[Ia\x1b[O\x1bOP\x1b[I\x1bOQ\x1bOR\x1b[O\x1bOSb\x1b[I";
+    let expected = [
+        KeyCode::Char('a'),
+        KeyCode::F(1),
+        KeyCode::F(2),
+        KeyCode::F(3),
+        KeyCode::F(4),
+        KeyCode::Char('b'),
+    ];
+    let mut streamed = Vec::new();
+    for byte in stream {
+        keyboard.push(&[*byte]).unwrap();
+        while let Some(event) = keyboard.next(now) {
+            streamed.push(event.unwrap());
+        }
+    }
+    let mut batched = Vec::new();
+    keyboard.push(stream).unwrap();
+    while let Some(event) = keyboard.next(now) {
+        batched.push(event.unwrap());
+    }
+    for collected in [streamed, batched] {
+        assert_eq!(collected.len(), expected.len());
+        for (event, code) in collected.iter().zip(expected) {
+            assert!(matches!(event, Event::Key(key) if key.code == code));
+        }
+    }
+    for rejected in [b"\x1b[1I".as_slice(), b"\x1bOI", b"\x1bOO"] {
+        keyboard.push(rejected).unwrap();
+        assert_eq!(keyboard.next(now), Some(Err(Failure::Unavailable)));
+    }
+}

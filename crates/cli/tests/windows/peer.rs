@@ -66,6 +66,7 @@ pub fn shutdown(path: &Path) {
 pub struct Peer {
     process: Process,
     engine: terminal::Engine,
+    raw: Vec<u8>,
 }
 
 impl Peer {
@@ -110,6 +111,7 @@ impl Peer {
                 0,
             )
             .unwrap(),
+            raw: Vec::new(),
         }
     }
 
@@ -117,9 +119,14 @@ impl Peer {
         self.engine.snapshot().contents()
     }
 
+    pub fn raw(&self) -> &[u8] {
+        &self.raw
+    }
+
     pub fn pump(&mut self) {
         let mut bytes = [0; pty::CHUNK];
         if let Transfer::Bytes(count) = self.process.read(&mut bytes).unwrap() {
+            self.raw.extend_from_slice(&bytes[..count]);
             self.engine.feed(&bytes[..count]).unwrap();
         }
         self.process.observe().unwrap();

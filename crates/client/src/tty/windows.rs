@@ -1,6 +1,6 @@
 use super::{
     ENTER, LEAVE,
-    console::{Handle, State, Writer, apply, mode, open},
+    console::{Handle, State, Writer, apply, mode, open, rename, title},
     output::Output,
 };
 use std::{
@@ -25,6 +25,14 @@ const CLEAR: u32 = ENABLE_LINE_INPUT
 const INPUT: u32 = ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS;
 const OUTPUT: u32 =
     ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN | ENABLE_PROCESSED_OUTPUT;
+const TITLE: &[u16] = &[
+    b'b' as u16,
+    b'a' as u16,
+    b'g' as u16,
+    b'u' as u16,
+    b'a' as u16,
+    0,
+];
 
 pub struct Terminal {
     input: Handle,
@@ -50,6 +58,7 @@ impl Terminal {
             output: mode(screen.0)?,
             incp: unsafe { GetConsoleCP() },
             outcp: unsafe { GetConsoleOutputCP() },
+            title: title(),
         };
         let mut terminal = Self {
             input,
@@ -156,6 +165,11 @@ impl Terminal {
         if self.state.outcp != 0 && unsafe { SetConsoleOutputCP(self.state.outcp) } == 0 {
             failures.push(format!("output codepage: {}", io::Error::last_os_error()));
         }
+        if !self.state.title.is_empty()
+            && let Err(error) = rename(&self.state.title)
+        {
+            failures.push(format!("title: {error}"));
+        }
         if failures.is_empty() {
             Ok(())
         } else {
@@ -168,7 +182,8 @@ impl Terminal {
             return Err(io::Error::last_os_error());
         }
         apply(self.input.0, (self.state.input & !CLEAR) | INPUT)?;
-        apply(self.screen.0, self.state.output | OUTPUT)
+        apply(self.screen.0, self.state.output | OUTPUT)?;
+        rename(TITLE)
     }
 
     fn control(&mut self, bytes: &[u8]) -> io::Result<()> {

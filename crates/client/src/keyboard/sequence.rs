@@ -47,6 +47,9 @@ pub(super) fn parse(bytes: &[u8]) -> Option<(usize, Result<Option<Event>, Failur
     }
     let body = &bytes[2..end];
     let finalizer = bytes[end];
+    if prefix == b'[' && body.is_empty() && matches!(finalizer, b'I' | b'O') {
+        return Some((end + 1, Ok(None)));
+    }
     let event = if body.starts_with(b"<") {
         super::mouse::parse(body, finalizer)
     } else {
