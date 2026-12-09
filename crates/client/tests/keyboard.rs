@@ -285,3 +285,34 @@ fn focus() {
         assert_eq!(keyboard.next(now), Some(Err(Failure::Unavailable)));
     }
 }
+
+#[test]
+fn readiness() {
+    let now = Instant::now();
+    let mut keyboard = Keyboard::default();
+    assert!(!keyboard.ready(now));
+
+    keyboard.push(b"\xe4\xb8").unwrap();
+    assert!(!keyboard.ready(now));
+    keyboard.push(b"\xad").unwrap();
+    assert!(keyboard.ready(now));
+    assert!(keyboard.next(now).is_some());
+    assert!(!keyboard.ready(now));
+
+    keyboard
+        .push(b"\x1b[<64;10;5M\x1b[<64;10;5M\x1b[<64;10")
+        .unwrap();
+    assert!(keyboard.ready(now));
+    assert!(keyboard.next(now).is_some());
+    assert!(keyboard.ready(now));
+    assert!(keyboard.next(now).is_some());
+    assert!(keyboard.ready(now));
+    assert!(keyboard.next(now).is_none());
+    assert!(!keyboard.ready(now));
+    assert!(keyboard.ready(now + Duration::from_millis(50)));
+    assert_eq!(
+        keyboard.next(now + Duration::from_millis(50)),
+        Some(Err(Failure::Unavailable))
+    );
+    assert!(!keyboard.ready(now + Duration::from_millis(50)));
+}

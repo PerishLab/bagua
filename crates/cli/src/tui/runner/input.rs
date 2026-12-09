@@ -64,12 +64,15 @@ impl Runner {
         terminal: &mut Terminal,
         presentation: &mut Presentation,
     ) -> Result<bool, Error> {
+        if !self.accepting() {
+            return Ok(false);
+        }
         let mut bytes = [0; 4096];
         let length = self.keyboard.room().min(bytes.len());
         let count = terminal.read(&mut bytes[..length])?;
         self.keyboard.push(&bytes[..count])?;
         for _ in 0..16 {
-            if self.intents.len() >= 64 || self.staged > 65_536 - terminal::CHUNK {
+            if !self.accepting() {
                 return Ok(false);
             }
             match self.keyboard.next(Instant::now()) {

@@ -53,6 +53,24 @@ impl Keyboard {
     pub fn room(&self) -> usize {
         8192 - self.bytes.len()
     }
+    pub fn ready(&self, now: Instant) -> bool {
+        let Some(&byte) = self.bytes.front() else {
+            return false;
+        };
+        if self.discard || self.paste.is_some() {
+            return true;
+        }
+        if byte == 27 {
+            return self.escape.is_none() || self.deadline().is_some_and(|at| now >= at);
+        }
+        let length = match byte {
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => 1,
+        };
+        self.bytes.len() >= length
+    }
     pub fn push(&mut self, bytes: &[u8]) -> Result<(), Failure> {
         if bytes.len() > self.room() {
             return Err(Failure::Capacity);

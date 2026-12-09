@@ -1,3 +1,5 @@
+mod scrolling;
+
 use client::{App, Decor, Gesture, Header, Line, Status};
 use protocol::{
     Command, Failure, Input, Reply,

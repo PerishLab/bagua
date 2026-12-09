@@ -203,6 +203,14 @@ impl App {
 
     pub fn catalog(&mut self, snapshot: Snapshot) -> Result<(), Failure> {
         let focus = self.focus();
+        let prior = self.past.target().and_then(|pane| {
+            let item = self
+                .placements()
+                .ok()?
+                .into_iter()
+                .find(|p| p.pane == pane)?;
+            Extent::new(item.rect.geometry.columns(), item.rect.geometry.rows())
+        });
         validate::catalog(&snapshot)?;
         if self
             .catalog
@@ -259,6 +267,11 @@ impl App {
         }
         if let Some(view) = &self.past.view
             && extents.get(&view.scope.pane) != Some(&view.screen.extent)
+        {
+            self.live();
+        }
+        if let Some(pane) = self.past.target()
+            && extents.get(&pane).copied() != prior
         {
             self.live();
         }

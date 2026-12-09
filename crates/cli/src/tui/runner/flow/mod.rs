@@ -199,6 +199,19 @@ impl Runner {
         Ok(Ok(Vec::new()))
     }
 
+    pub(super) fn admit(&mut self, command: Command) -> bool {
+        if let Command::History { pane, read } = &command {
+            let target = *pane;
+            let snapshot = read.clone();
+            if !self.enqueue(command) {
+                self.app.discard(target, &snapshot);
+                return false;
+            }
+            return true;
+        }
+        self.enqueue(command)
+    }
+
     pub(super) fn commands(
         &mut self,
         commands: Result<Vec<Command>, Failure>,
@@ -215,7 +228,7 @@ impl Runner {
             if changing {
                 self.routing.command()?;
             }
-            if !self.enqueue(command) && changing {
+            if !self.admit(command) && changing {
                 self.refuse("the layout intent exceeded its admission budget");
             }
         }

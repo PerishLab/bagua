@@ -10,6 +10,15 @@ pub(super) struct Queued {
 
 impl Runner {
     pub(super) fn enqueue(&mut self, command: Command) -> bool {
+        if matches!(command, Command::History { .. })
+            && let Some(pending) = self
+                .queue
+                .iter_mut()
+                .find(|item| matches!(item.command, Command::History { .. }))
+        {
+            pending.command = command;
+            return true;
+        }
         let bytes = weight(&command);
         if self.bytes + bytes > 65_536 {
             self.app.status("Input byte budget full; operation refused");

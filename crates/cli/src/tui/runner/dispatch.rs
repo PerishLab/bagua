@@ -20,13 +20,21 @@ impl Runner {
             }
             return Ok(());
         }
-        if let Some(queued) = self.queue.front().cloned() {
+        while let Some(queued) = self.queue.front() {
             if let Command::History { pane, read } = &queued.command
                 && !self.app.current(*pane, read)
             {
-                self.bytes -= weight(&self.queue.pop_front().unwrap().command);
-                return Ok(());
+                let removed = self.queue.pop_front().unwrap();
+                self.bytes -= weight(&removed.command);
+            } else {
+                break;
             }
+        }
+        let eligible = self.leaving.is_none() && self.recovery.is_none() && !self.fenced();
+        if eligible && let Some(command) = self.app.scrolling() {
+            self.admit(command);
+        }
+        if let Some(queued) = self.queue.front().cloned() {
             if self.dispatch(queued)? {
                 let command = self.queue.pop_front().unwrap();
                 self.bytes -= weight(&command.command);
