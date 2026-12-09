@@ -24,18 +24,22 @@ impl Process {
         }
         let length = buffer.len().min(CHUNK);
         let result = rustix::io::read(self.master()?, &mut buffer[..length]);
-        match result {
+        let output = match result {
             Ok(0) => Ok(Transfer::Eof),
             other => transfer(other, Stage::Read),
-        }
+        }?;
+        self.metrics.read(output, length);
+        Ok(output)
     }
 
     pub fn write(&mut self, buffer: &[u8]) -> Result<Transfer, Failure> {
         let length = buffer.len().min(CHUNK);
-        transfer(
+        let output = transfer(
             rustix::io::write(self.master()?, &buffer[..length]),
             Stage::Write,
-        )
+        )?;
+        self.metrics.write(output);
+        Ok(output)
     }
 
     pub fn poll(&self, interest: Interest, timeout: Duration) -> Result<Readiness, Failure> {

@@ -7,7 +7,10 @@ mod reader;
 mod spawn;
 mod writer;
 
-use crate::{Exit, Failure, Interest, Launch, Readiness, Size, Stage, Status, Transfer};
+use crate::{
+    CHUNK, Exit, Failure, Interest, Launch, Metrics, Readiness, Size, Stage, Status, Transfer,
+    metrics::Stats,
+};
 use handle::{Console, Handle};
 use reader::Reader;
 use std::{
@@ -34,11 +37,19 @@ pub struct Process {
     exit: Option<Exit>,
     deadline: Option<Instant>,
     forced: bool,
+    metrics: Stats,
 }
 
 impl Process {
     pub fn context(&self) -> Result<crate::Foreground, Failure> {
-        foreground::read(self).map_err(|error| Failure::io(Stage::Inspect, error))
+        let started = Instant::now();
+        let result = foreground::read(self).map_err(|error| Failure::io(Stage::Inspect, error));
+        self.metrics.probe(started.elapsed());
+        result
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        self.metrics.snapshot()
     }
 
     pub fn spawn(launch: Launch) -> Result<Self, Failure> {
@@ -117,18 +128,22 @@ impl Process {
         if buffer.is_empty() {
             return Err(Failure::Input("read buffer must not be empty"));
         }
+        let limit = buffer.len().min(CHUNK);
         let reader = self.reader.as_mut().ok_or(Failure::Closed)?;
-        let transfer = reader.read(buffer)?;
+        let mut transfer = reader.read(buffer)?;
         if transfer == Transfer::Pending && self.exit.is_some() && self.console.is_some() {
             self.console = None;
-            return self.reader.as_mut().ok_or(Failure::Closed)?.read(buffer);
+            transfer = self.reader.as_mut().ok_or(Failure::Closed)?.read(buffer)?;
         }
+        self.metrics.read(transfer, limit);
         Ok(transfer)
     }
 
     pub fn write(&mut self, buffer: &[u8]) -> Result<Transfer, Failure> {
         let writer = self.writer.as_mut().ok_or(Failure::Closed)?;
-        writer.write(buffer)
+        let transfer = writer.write(buffer)?;
+        self.metrics.write(transfer);
+        Ok(transfer)
     }
 
     pub fn poll(&self, interest: Interest, timeout: Duration) -> Result<Readiness, Failure> {

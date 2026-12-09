@@ -6,7 +6,7 @@ use super::{
     reader::Reader,
     writer::Writer,
 };
-use crate::{CHUNK, Failure, Launch, Size, Stage};
+use crate::{CHUNK, Failure, Launch, Size, Stage, metrics::Stats};
 use std::{
     ffi::c_void,
     io,
@@ -158,5 +158,6 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
         exit: None,
         deadline: None,
         forced: false,
+        metrics: Stats::default(),
     })
 }

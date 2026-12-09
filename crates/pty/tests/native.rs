@@ -6,7 +6,7 @@ mod foreground;
 mod runner;
 mod support;
 
-use pty::{CHUNK, Failure, Interest, Launch, Size, Transfer};
+use pty::{CHUNK, Failure, Interest, Launch, Metrics, Process, Size, Transfer};
 use radicula_process::Environment;
 use runner::Runner;
 use std::{
@@ -163,4 +163,56 @@ fn force() {
     assert!(before.elapsed() < Duration::from_secs(5));
     assert!(runner.process.status().closed());
     assert_eq!(runner.process.close().unwrap(), exit);
+}
+
+#[test]
+fn metrics() {
+    fn assert<T: Send + Sync>() {}
+    assert::<Process>();
+
+    let mut runner = Runner::new(support::shell(
+        "stty raw -echo; printf READY; read -r line; printf 'ECHO:%s' \"$line\"",
+    ));
+    runner.until(b"READY");
+    let before = runner.process.metrics();
+    assert!(before.read.bytes >= 5);
+    assert!(before.read.calls >= 1);
+    assert!(before.read.short >= 1);
+    assert_eq!(before.write.bytes, 0);
+    assert_eq!(before.write.calls, 0);
+    assert_eq!(before.probe.samples, 0);
+
+    let mut scratch = [0u8; CHUNK];
+    loop {
+        let prior = runner.process.metrics();
+        match runner.process.read(&mut scratch).unwrap() {
+            Transfer::Bytes(count) => runner.output.extend_from_slice(&scratch[..count]),
+            Transfer::Pending => {
+                let pending = runner.process.metrics();
+                assert_eq!(pending.read.calls, prior.read.calls + 1);
+                assert_eq!(pending.read.bytes, prior.read.bytes);
+                assert_eq!(pending.read.short, prior.read.short);
+                break;
+            }
+            Transfer::Eof => panic!("unexpected EOF"),
+        }
+    }
+
+    let state = runner.process.context().unwrap();
+    assert_eq!(state.session, runner.process.id());
+    let probed = runner.process.metrics();
+    assert_eq!(probed.probe.samples, 1);
+    assert_eq!(probed.probe.buckets.iter().sum::<u64>(), 1);
+    assert_eq!(probed.probe.peak, probed.probe.total);
+
+    let payload = b"ping\n";
+    runner.send(payload);
+    runner.until(b"ECHO:ping");
+    assert!(runner.exit().success());
+    let after = runner.process.metrics();
+    assert_eq!(after.write.bytes, payload.len() as u64);
+    assert!(after.write.calls >= 1);
+    assert!(after.read.bytes >= runner.output.len() as u64);
+    assert!(after.read.calls >= before.read.calls);
+    assert_ne!(after, Metrics::default());
 }
