@@ -46,7 +46,13 @@ impl Host {
         for id in ids {
             let pane = self.panes.get_mut(&id).unwrap();
             let before = self.observer.as_ref().map(|_| pane.facts());
-            let completions = pane.pump();
+            let revision = pane.engine.revision();
+            let completions = pane.pump(&mut self.telemetry);
+            if revision != pane.engine.revision() {
+                let engine = &mut self.telemetry.terminal;
+                engine.revisions = engine.revisions.saturating_add(1);
+                engine.coalesced = engine.coalesced.saturating_add(u64::from(pane.holding()));
+            }
             if let Some(exit) = pane.exit
                 && self
                     .world
@@ -101,7 +107,7 @@ impl Pane {
         }
     }
 
-    fn pump(&mut self) -> Vec<Completion> {
+    fn pump(&mut self, metrics: &mut protocol::wire::Telemetry) -> Vec<Completion> {
         let mut completed = Vec::new();
         if self.process.is_none() {
             return completed;
@@ -109,8 +115,8 @@ impl Pane {
         if self.retiring {
             self.cancel(&mut completed);
         } else {
-            self.write(&mut completed);
-            if let Err(error) = self.drain() {
+            self.write(&mut completed, &mut metrics.pty);
+            if let Err(error) = self.drain(metrics) {
                 self.fault = Some(error);
                 self.reported = false;
                 self.retiring = true;
@@ -120,12 +126,25 @@ impl Pane {
                     self.fault = Some(error);
                 }
             } else if self.engine.synchronized() {
-                self.held = self.held.saturating_add(1);
+                let now = std::time::Instant::now();
+                let at = self
+                    .held
+                    .get_or_insert(now + std::time::Duration::from_millis(16));
+                self.released = now >= *at;
             } else {
-                self.held = 0;
+                self.held = None;
+                self.released = false;
             }
         }
-        match self.process.as_mut().unwrap().observe() {
+        let process = self.process.as_mut().unwrap();
+        let observation = process.observe();
+        let encoded = process.encoded();
+        metrics.pty.encoded = metrics
+            .pty
+            .encoded
+            .saturating_add(encoded.saturating_sub(self.encoded));
+        self.encoded = encoded;
+        match observation {
             Ok(Some(exit)) => {
                 if self.exit.is_none() {
                     self.reported = false;
@@ -150,7 +169,7 @@ impl Pane {
         completed
     }
 
-    fn write(&mut self, completed: &mut Vec<Completion>) {
+    fn write(&mut self, completed: &mut Vec<Completion>, metrics: &mut protocol::wire::Pty) {
         let process = self.process.as_mut().unwrap();
         let Some(write) = self.input.front_mut() else {
             return;
@@ -158,6 +177,7 @@ impl Pane {
         let result = process.write(&write.bytes[write.offset..]);
         match result {
             Ok(Transfer::Bytes(count)) => {
+                metrics.tx = metrics.tx.saturating_add(count as u64);
                 write.offset += count;
                 if write.offset == write.bytes.len() {
                     let write = self.input.pop_front().unwrap();
@@ -176,7 +196,7 @@ impl Pane {
         }
     }
 
-    fn respond(&mut self) {
+    fn respond(&mut self, metrics: &mut protocol::wire::Pty) {
         let process = self.process.as_mut().unwrap();
         let bytes = self.replies.make_contiguous();
         if bytes.is_empty() {
@@ -184,6 +204,7 @@ impl Pane {
         }
         match process.write(bytes) {
             Ok(Transfer::Bytes(count)) => {
+                metrics.tx = metrics.tx.saturating_add(count as u64);
                 self.replies.drain(..count);
             }
             Ok(Transfer::Pending) => {}
@@ -198,23 +219,44 @@ impl Pane {
         }
     }
 
-    fn drain(&mut self) -> Result<(), Fault> {
+    fn drain(&mut self, metrics: &mut protocol::wire::Telemetry) -> Result<(), Fault> {
         let mut bytes = [0; CHUNK];
         for _ in 0..8 {
-            self.respond();
+            self.respond(&mut metrics.pty);
             if self.eof || self.replies.len() > 65_536 {
                 return Ok(());
             }
             match self.process.as_mut().unwrap().read(&mut bytes)? {
                 Transfer::Bytes(count) => {
-                    let report = self
-                        .engine
-                        .feed(&bytes[..count])
-                        .map_err(|_| Fault::from(Failure::Payload))?;
-                    self.replies.extend(report.replies);
-                    self.bytes = self.bytes.saturating_add(count as u64);
-                    self.unsupported = self.unsupported.saturating_add(report.unsupported);
-                    self.bells = self.bells.saturating_add(report.bells);
+                    metrics.pty.reads = metrics.pty.reads.saturating_add(1);
+                    metrics.pty.rx = metrics.pty.rx.saturating_add(count as u64);
+                    metrics.pty.short = metrics
+                        .pty
+                        .short
+                        .saturating_add(u64::from(count < bytes.len()));
+                    let started = std::time::Instant::now();
+                    for chunk in bytes[..count].chunks(terminal::CHUNK) {
+                        let report = self
+                            .engine
+                            .feed(chunk)
+                            .map_err(|_| Fault::from(Failure::Payload))?;
+                        self.replies.extend(report.replies);
+                        self.unsupported = self.unsupported.saturating_add(report.unsupported);
+                        self.bells = self.bells.saturating_add(report.bells);
+                    }
+                    metrics
+                        .terminal
+                        .feed
+                        .record(super::metrics::micros(started.elapsed()));
+                    metrics.terminal.bytes = metrics.terminal.bytes.saturating_add(count as u64);
+                    let total = self.bytes.saturating_add(count as u64);
+                    if matches!(self.process, Some(crate::keeper::Runner::Kept(_))) {
+                        let bound = crate::keeper::REPLAY as u64;
+                        let evicted =
+                            total.saturating_sub(bound) - self.bytes.saturating_sub(bound);
+                        metrics.pty.evicted = metrics.pty.evicted.saturating_add(evicted);
+                    }
+                    self.bytes = total;
                 }
                 Transfer::Eof => {
                     self.eof = true;

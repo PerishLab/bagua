@@ -1,5 +1,6 @@
 use super::{link::Link, socket::Socket};
 use crate::Host;
+use crate::ipc::metrics::Metrics;
 use std::{
     collections::BTreeMap,
     io,
@@ -14,6 +15,7 @@ pub struct Service {
     host: Host,
     links: BTreeMap<Id, Link>,
     drain: Option<Instant>,
+    metrics: Metrics,
 }
 
 impl Service {
@@ -49,7 +51,12 @@ impl Service {
             host,
             links: BTreeMap::new(),
             drain: None,
+            metrics: Metrics::default(),
         })
+    }
+
+    pub fn metrics(&mut self, observer: impl FnMut(protocol::wire::Telemetry) + Send + 'static) {
+        self.metrics.observe(observer);
     }
 
     pub fn events(&mut self, observer: impl FnMut(crate::Event) + Send + 'static) {
@@ -69,10 +76,30 @@ impl Service {
     }
 
     pub fn run(&mut self, stop: &AtomicBool) -> io::Result<()> {
-        while self.step(stop)? {
-            std::thread::sleep(Duration::from_millis(2));
+        self.serve(stop, None)
+    }
+
+    pub fn serve(
+        &mut self,
+        stop: &AtomicBool,
+        wake: Option<std::os::fd::BorrowedFd<'_>>,
+    ) -> io::Result<()> {
+        loop {
+            let stopping = stop.load(Ordering::Relaxed);
+            let running = self.step(stop)?;
+            self.metrics.sample(|| self.host.telemetry());
+            if !running {
+                self.metrics.finish(self.host.telemetry());
+                return Ok(());
+            }
+            if !stopping && stop.load(Ordering::Relaxed) {
+                continue;
+            }
+            let wake = wake.filter(|_| !stopping);
+            let fallback =
+                (wake.is_none() && !stopping).then(|| Instant::now() + Duration::from_millis(250));
+            self.wait(wake, fallback)?;
         }
-        Ok(())
     }
 
     pub fn step(&mut self, stop: &AtomicBool) -> io::Result<bool> {
@@ -112,6 +139,49 @@ impl Service {
                 .map_err(|fault| io::Error::other(format!("{}: {}", fault.code, fault.message)))?;
         }
         Ok(running)
+    }
+
+    fn wait(
+        &mut self,
+        wake: Option<std::os::fd::BorrowedFd<'_>>,
+        fallback: Option<Instant>,
+    ) -> io::Result<()> {
+        use rustix::event::{PollFd, PollFlags};
+        if self.links.values().any(Link::ready) {
+            return Ok(());
+        }
+        let mut events = Vec::new();
+        if !self.host.stopped() {
+            events.push(PollFd::new(&self.socket.listener, PollFlags::IN));
+        }
+        if let Some(wake) = wake {
+            events.push(PollFd::from_borrowed_fd(wake, PollFlags::IN));
+        }
+        let mut deadline = self
+            .drain
+            .into_iter()
+            .chain(fallback)
+            .chain(self.host.deadline())
+            .chain(self.metrics.deadline())
+            .min();
+        for (&id, link) in &self.links {
+            if let Some(event) = link.event(&self.host, id) {
+                events.push(event);
+            }
+            deadline = deadline
+                .into_iter()
+                .chain(link.deadline(&self.host, id))
+                .min();
+        }
+        if !self.host.wake(&mut events) {
+            let count = events.len();
+            let ready = super::poll(
+                &mut events,
+                deadline.map(|at| at.saturating_duration_since(Instant::now())),
+            )?;
+            self.host.waited(count, !ready);
+        }
+        Ok(())
     }
 
     fn accept(&mut self) -> io::Result<()> {

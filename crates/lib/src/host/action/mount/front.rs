@@ -10,6 +10,12 @@ pub(super) struct Follow {
     domain: Domain,
 }
 
+impl Follow {
+    pub(super) fn remaining(&self, stamp: u64) -> Duration {
+        Duration::from_nanos(LIFETIME.saturating_sub(stamp.saturating_sub(self.stamp)))
+    }
+}
+
 impl Host {
     pub(super) fn follow(
         &mut self,

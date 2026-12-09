@@ -120,13 +120,24 @@ impl Client {
         Some(&bytes[*offset..])
     }
 
-    pub fn consume(&mut self, count: usize) {
-        if let Some((bytes, offset)) = &mut self.writing {
-            *offset += count.min(bytes.len() - *offset);
-            if *offset == bytes.len() {
-                self.writing = None;
-            }
+    pub fn consume(&mut self, count: usize) -> bool {
+        let Some((bytes, offset)) = &mut self.writing else {
+            return false;
+        };
+        *offset += count.min(bytes.len() - *offset);
+        if *offset == bytes.len() {
+            self.writing = None;
+            return false;
         }
+        count > 0
+    }
+
+    pub fn queued(&self) -> usize {
+        self.bytes
+            + self
+                .writing
+                .as_ref()
+                .map_or(0, |(bytes, offset)| bytes.len() - offset)
     }
 }
 

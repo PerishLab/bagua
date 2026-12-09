@@ -11,6 +11,12 @@ pub(super) struct Recovery {
     catalog: bool,
 }
 
+impl Recovery {
+    pub(super) fn deadline(&self) -> Instant {
+        self.started + Duration::from_secs(5)
+    }
+}
+
 impl Runner {
     pub(super) fn refuse(&mut self, reason: &str) {
         self.routing.reject(&mut self.intents);

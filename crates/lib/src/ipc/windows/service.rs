@@ -1,5 +1,6 @@
 use super::{link::Link, security::random, socket::Socket};
 use crate::Host;
+use crate::ipc::metrics::Metrics;
 use std::{
     collections::BTreeMap,
     io,
@@ -7,7 +8,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
 use workspace::Id;
 
 pub struct Service {
@@ -15,6 +15,7 @@ pub struct Service {
     host: Host,
     links: BTreeMap<Id, Link>,
     drain: Option<Instant>,
+    metrics: Metrics,
 }
 
 impl Service {
@@ -50,7 +51,12 @@ impl Service {
             host,
             links: BTreeMap::new(),
             drain: None,
+            metrics: Metrics::default(),
         })
+    }
+
+    pub fn metrics(&mut self, observer: impl FnMut(protocol::wire::Telemetry) + Send + 'static) {
+        self.metrics.observe(observer);
     }
 
     pub fn events(&mut self, observer: impl FnMut(crate::Event) + Send + 'static) {
@@ -66,10 +72,30 @@ impl Service {
     }
 
     pub fn run(&mut self, stop: &AtomicBool) -> io::Result<()> {
-        while self.step(stop)? {
-            self.wait();
+        self.serve(stop, None)
+    }
+
+    pub fn serve(
+        &mut self,
+        stop: &AtomicBool,
+        wake: Option<*mut std::ffi::c_void>,
+    ) -> io::Result<()> {
+        loop {
+            let stopping = stop.load(Ordering::Relaxed);
+            let running = self.step(stop)?;
+            self.metrics.sample(|| self.host.telemetry());
+            if !running {
+                self.metrics.finish(self.host.telemetry());
+                return Ok(());
+            }
+            if !stopping && stop.load(Ordering::Relaxed) {
+                continue;
+            }
+            let wake = wake.filter(|_| !stopping);
+            let fallback =
+                (wake.is_none() && !stopping).then(|| Instant::now() + Duration::from_millis(250));
+            self.wait(wake, fallback)?;
         }
-        Ok(())
     }
 
     pub fn step(&mut self, stop: &AtomicBool) -> io::Result<bool> {
@@ -126,31 +152,46 @@ impl Service {
         Ok(())
     }
 
-    fn wait(&self) {
-        if self.socket.ready() {
-            return;
+    fn wait(
+        &mut self,
+        wake: Option<*mut std::ffi::c_void>,
+        fallback: Option<Instant>,
+    ) -> io::Result<()> {
+        if !self.host.stopped() && self.socket.ready() {
+            return Ok(());
         }
         let mut handles = Vec::with_capacity(64);
-        if let Some(event) = self.socket.event() {
+        if !self.host.stopped()
+            && let Some(event) = self.socket.event()
+        {
             handles.push(event);
         }
-        for (id, link) in &self.links {
-            if link.ready(&self.host, *id) {
-                return;
+        handles.extend(wake);
+        let mut deadline = self
+            .drain
+            .into_iter()
+            .chain(fallback)
+            .chain(self.host.deadline())
+            .chain(self.metrics.deadline())
+            .min();
+        for (&id, link) in &self.links {
+            if link.ready(&self.host, id) {
+                return Ok(());
             }
             link.events(&mut handles);
+            deadline = deadline
+                .into_iter()
+                .chain(link.deadline(&self.host, id))
+                .min();
         }
-        if self.host.wake(&mut handles) {
-            return;
+        if !self.host.wake(&mut handles) {
+            let ready = super::wait::wait(
+                &handles,
+                deadline.map(|at| at.saturating_duration_since(Instant::now())),
+            )?;
+            self.host.waited(handles.len(), !ready);
         }
-        let count = handles.len().min(64);
-        if count == 0 {
-            std::thread::sleep(Duration::from_millis(2));
-            return;
-        }
-        unsafe {
-            WaitForMultipleObjects(count as u32, handles.as_ptr(), 0, 16);
-        }
+        Ok(())
     }
 
     fn accept(&mut self) -> io::Result<()> {

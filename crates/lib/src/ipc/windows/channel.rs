@@ -4,7 +4,6 @@ use protocol::{
     wire::{self, Decoder, Message},
 };
 use std::{collections::VecDeque, io};
-use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
 
 pub struct Channel {
     stream: Duplex,
@@ -63,48 +62,42 @@ impl Channel {
     }
 
     pub fn receive(&mut self) -> io::Result<Option<Message>> {
-        if let Some(message) = self.decoder.take().map_err(crate::ipc::error)? {
-            return Ok(Some(message));
-        }
         let mut bytes = [0; 65_536];
-        let length = self.decoder.room().min(bytes.len());
-        match self.stream.read(&mut bytes[..length]) {
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "host connection closed",
-                ));
+        loop {
+            if let Some(message) = self.decoder.take().map_err(crate::ipc::error)? {
+                return Ok(Some(message));
             }
-            Ok(count) => self
-                .decoder
-                .push(&bytes[..count])
-                .map_err(crate::ipc::error)?,
-            Err(error) if transient(&error) => return Ok(None),
-            Err(error) => return Err(error),
+            let length = self.decoder.room().min(bytes.len());
+            match self.stream.read(&mut bytes[..length]) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "host connection closed",
+                    ));
+                }
+                Ok(count) => self
+                    .decoder
+                    .push(&bytes[..count])
+                    .map_err(crate::ipc::error)?,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                Err(error) => return Err(error),
+            }
         }
-        self.decoder.take().map_err(crate::ipc::error)
     }
 
-    pub fn wait(&self, console: *mut std::ffi::c_void, timeout: std::time::Duration) {
-        if self.stream.ready() || !self.decoder.empty() {
-            return;
+    pub fn wait(
+        &self,
+        sources: &[*mut std::ffi::c_void],
+        timeout: Option<std::time::Duration>,
+    ) -> io::Result<()> {
+        if self.stream.ready() || (!self.queue.is_empty() && !self.stream.writing()) {
+            return Ok(());
         }
-        if !self.queue.is_empty() && !self.stream.writing() {
-            return;
-        }
-        let mut handles = Vec::with_capacity(4);
-        if !console.is_null() {
-            handles.push(console);
-        }
+        let mut handles = sources.to_vec();
         self.stream.events(&mut handles);
-        let millis = timeout.as_millis().min(1000) as u32;
-        if handles.is_empty() {
-            std::thread::sleep(timeout);
-            return;
-        }
-        unsafe {
-            WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, millis);
-        }
+        super::wait::wait(&handles, timeout)?;
+        Ok(())
     }
 }
 
@@ -113,4 +106,42 @@ fn transient(error: &io::Error) -> bool {
         error.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ipc::{Connection, secure, windows::socket::Socket};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn partial() {
+        let directory = tempfile::tempdir().unwrap();
+        secure(directory.path()).unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("partial.sock");
+        let mut socket = Socket::bind(&path).unwrap();
+        let mut channel = Connection::connect(&path).unwrap().channel().unwrap();
+        let mut peer = Duplex::new(socket.accept().unwrap().unwrap()).unwrap();
+        let message = Message::Finished {
+            request: 2,
+            result: Ok(()),
+        };
+        let frame = wire::encode(&message, wire::FRAME).unwrap();
+        assert_eq!(peer.write(&frame[..8]).unwrap(), 8);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while channel.decoder.empty() {
+            assert!(Instant::now() < deadline);
+            assert!(channel.receive().unwrap().is_none());
+            if channel.decoder.empty() {
+                channel.wait(&[], Some(Duration::from_millis(50))).unwrap();
+            }
+        }
+        let started = Instant::now();
+        channel.wait(&[], Some(Duration::from_millis(30))).unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(20));
+        assert_eq!(peer.write(&frame[8..]).unwrap(), frame.len() - 8);
+        channel.wait(&[], Some(Duration::from_secs(2))).unwrap();
+        assert_eq!(channel.receive().unwrap(), Some(message));
+    }
 }

@@ -79,11 +79,16 @@ impl Host {
         let Some((request, pane, read)) = self.clients[&actor].history.clone() else {
             return Ok(false);
         };
+        let started = std::time::Instant::now();
         let result = self
             .world
             .watch(actor, Target::Pane(pane))
             .map_err(Failure::from)
             .and_then(|_| self.page(pane, &read));
+        self.telemetry
+            .terminal
+            .history
+            .record(super::metrics::micros(started.elapsed()));
         self.clients.get_mut(&actor).unwrap().history = None;
         match result {
             Ok(state) => {

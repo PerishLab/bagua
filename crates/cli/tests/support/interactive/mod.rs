@@ -148,7 +148,9 @@ impl Peer {
     pub fn pump(&mut self) {
         let mut bytes = [0; pty::CHUNK];
         if let Transfer::Bytes(count) = self.process.read(&mut bytes).unwrap() {
-            self.engine.feed(&bytes[..count]).unwrap();
+            for chunk in bytes[..count].chunks(terminal::CHUNK) {
+                self.engine.feed(chunk).unwrap();
+            }
             self.output.extend_from_slice(&bytes[..count]);
         }
         assert!(

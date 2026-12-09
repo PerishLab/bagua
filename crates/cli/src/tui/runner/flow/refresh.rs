@@ -25,23 +25,37 @@ impl Resize {
 pub(in crate::tui::runner) struct Presentation {
     at: Instant,
     size: (u16, u16),
+    input: Option<Instant>,
+    leading: bool,
 }
 
 impl Presentation {
     pub(in crate::tui::runner) fn new(at: Instant) -> Self {
-        Self { at, size: (0, 0) }
+        Self {
+            at,
+            size: (0, 0),
+            input: None,
+            leading: false,
+        }
+    }
+
+    pub(in crate::tui::runner) fn input(&mut self, now: Instant) {
+        self.leading |= self
+            .input
+            .is_none_or(|at| now.saturating_duration_since(at) >= FRAME);
+        self.input = Some(now);
     }
 
     pub(in crate::tui::runner) fn paint(&mut self, size: (u16, u16), now: Instant) {
         self.at = now;
         self.size = size;
+        self.leading = false;
     }
 
     fn delay(&self, now: Instant, size: (u16, u16), resize: Option<Resize>) -> Duration {
-        if size.0 == self.size.0
-            && size.1 != self.size.1
-            && resize.is_some_and(|resize| resize.immediate && self.at < resize.at)
-        {
+        let vertical = size.0 == self.size.0 && size.1 != self.size.1;
+        let immediate = resize.is_some_and(|resize| resize.immediate && self.at < resize.at);
+        if self.leading || (vertical && immediate) {
             return Duration::ZERO;
         }
         FRAME.saturating_sub(now.duration_since(self.at))
@@ -60,6 +74,23 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leading() {
+        let now = Instant::now();
+        let mut paint = Presentation::new(now);
+        let size = (80, 24);
+        paint.paint(size, now);
+
+        let first = now + Duration::from_millis(2);
+        paint.input(first);
+        assert_eq!(paint.delay(first, size, None), Duration::ZERO);
+        paint.paint(size, first);
+
+        let second = now + Duration::from_millis(6);
+        paint.input(second);
+        assert_eq!(paint.delay(second, size, None), Duration::from_millis(12));
+    }
 
     #[test]
     fn vertical() {

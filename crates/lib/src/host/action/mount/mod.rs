@@ -38,6 +38,7 @@ struct Job {
     provider: String,
     reader: Option<(Id, u64)>,
     task: JoinHandle<Result<Page, Fault>>,
+    wake: std::os::unix::net::UnixStream,
 }
 
 impl Drop for Mounts {
@@ -49,6 +50,35 @@ impl Drop for Mounts {
 }
 
 impl Mounts {
+    pub(in crate::host) fn events<'a>(&'a self, events: &mut Vec<rustix::event::PollFd<'a>>) {
+        use rustix::event::{PollFd, PollFlags};
+        events.extend(
+            self.jobs
+                .iter()
+                .map(|job| PollFd::new(&job.wake, PollFlags::IN)),
+        );
+    }
+
+    pub(in crate::host) fn deadline(&self) -> Option<Instant> {
+        let now = Instant::now();
+        let stamp = crate::sampled();
+        let due = self.entries.values().flat_map(|entry| {
+            entry
+                .due
+                .iter()
+                .filter(|(name, _)| self.jobs.len() < 3 && self.room(name, 2))
+                .map(|(_, at)| *at)
+                .chain(
+                    entry
+                        .follow
+                        .as_ref()
+                        .filter(|_| entry.binding.source.is_some())
+                        .map(|follow| now + follow.remaining(stamp)),
+                )
+        });
+        due.min()
+    }
+
     pub(in crate::host) fn pending(&self, actor: Id) -> bool {
         self.jobs
             .iter()
@@ -89,21 +119,53 @@ impl Mounts {
             .get(&name)
             .ok_or(Failure::Unavailable)?
             .clone();
+        let (wake, notify) = std::os::unix::net::UnixStream::pair().map_err(|_| Failure::Native)?;
         let task = std::thread::Builder::new()
             .name("bagua-provider".into())
-            .spawn(move || provider::query(provider, origin, location))
+            .spawn(move || {
+                let _notify = notify;
+                provider::query(provider, origin, location)
+            })
             .map_err(|_| Failure::Native)?;
         self.jobs.push(Job {
             scope,
             provider: name,
             reader,
             task,
+            wake,
         });
         Ok(())
     }
 }
 
 impl Host {
+    pub(in crate::host) fn offer(
+        &mut self,
+        actor: Id,
+        scope: Scope,
+        expected: u32,
+        observed: u32,
+    ) -> Result<(), Failure> {
+        if expected != observed
+            || self
+                .world
+                .pane(scope.pane)
+                .is_none_or(|pane| pane.state() != workspace::State::Running)
+        {
+            return Err(Failure::Target);
+        }
+        let generation = self
+            .mounts
+            .entries
+            .get(&scope.pane)
+            .map_or(0, |entry| entry.binding.scope.generation);
+        if generation != scope.generation {
+            return Err(Failure::Stale);
+        }
+        self.mounts.offers.insert(actor, scope);
+        Ok(())
+    }
+
     pub fn providers(&mut self, config: &crate::config::Host) {
         self.mounts.providers.clone_from(&config.providers);
     }
@@ -162,12 +224,12 @@ impl Host {
             Action::Sample(_) => unreachable!(),
             Action::Offer => {
                 let pid = self.clients[&actor].pid.ok_or(Failure::Identity)?;
-                if self.context(pane).map_err(|_| Failure::Unavailable)?.pid != pid {
-                    return Err(Failure::Target);
-                }
-                self.mounts.offers.insert(actor, scope);
-                self.reply(actor, request, Ok(Status::Admitted))?;
-                return self.complete(actor, request, Ok(()));
+                return self.foreground(
+                    actor,
+                    request,
+                    pane,
+                    crate::host::foreground::Query::Offer(scope, pid),
+                );
             }
             Action::Select(_) | Action::Bind { .. } | Action::Follow { .. } => {}
             Action::Read(location) => {

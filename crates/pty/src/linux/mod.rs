@@ -13,6 +13,7 @@ use std::{
 pub struct Process {
     master: Option<OwnedFd>,
     child: Option<Child>,
+    pidfd: Option<OwnedFd>,
     id: u32,
     exit: Option<Exit>,
     deadline: Option<Instant>,
@@ -73,9 +74,45 @@ impl Process {
                 signal: status.signal(),
             });
             self.child = None;
+            self.pidfd = None;
             self.deadline = None;
         }
         Ok(())
+    }
+
+    pub fn events<'a>(
+        &'a self,
+        target: &mut Vec<rustix::event::PollFd<'a>>,
+        write: bool,
+        read: bool,
+    ) {
+        use rustix::event::{PollFd, PollFlags};
+        if let Some(master) = &self.master
+            && (read || write)
+        {
+            let mut interest = if read {
+                PollFlags::IN
+            } else {
+                PollFlags::empty()
+            };
+            if write {
+                interest |= PollFlags::OUT;
+            }
+            target.push(PollFd::new(master, interest));
+        }
+        if let Some(pidfd) = &self.pidfd {
+            target.push(PollFd::new(pidfd, PollFlags::IN));
+        }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        let fallback = (self.child.is_some() && self.pidfd.is_none())
+            .then(|| Instant::now() + std::time::Duration::from_millis(100));
+        self.deadline
+            .filter(|_| !self.forced)
+            .into_iter()
+            .chain(fallback)
+            .min()
     }
 
     fn master(&self) -> Result<&OwnedFd, Failure> {

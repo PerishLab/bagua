@@ -14,7 +14,7 @@ pub(crate) fn run(path: &Path, args: &Options, config: crate::config::Loaded) ->
     if args.json || args.control.is_some() || args.session.is_some() {
         return Err(protocol::Failure::Payload.into());
     }
-    let (_signals, stop) = crate::serve::listen()?;
+    let (signals, stop) = crate::serve::listen()?;
     let notes = config.notes.clone();
     notes.safe(false);
     let mut terminal = client::Terminal::enter()?;
@@ -54,7 +54,7 @@ pub(crate) fn run(path: &Path, args: &Options, config: crate::config::Loaded) ->
                 runner
                     .configure(config)
                     .endpoint(endpoint)
-                    .run(&mut terminal, &stop)
+                    .run(&mut terminal, &stop, &signals)
             }
             None => Ok(()),
         });

@@ -31,7 +31,7 @@ fn readiness() {
     assert!(!terminal.writing());
     assert_eq!(terminal.metrics().bytes, 5);
 
-    terminal.resize.restore().unwrap();
+    terminal.resize.restore();
     assert!(!terminal.resized());
     assert!(Resize::install().is_ok());
 }

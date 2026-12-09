@@ -156,7 +156,6 @@ impl Duplex {
         if self.offset == self.ready {
             self.offset = 0;
             self.ready = 0;
-            let _ = self.arm();
         }
         count
     }

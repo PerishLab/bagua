@@ -158,11 +158,10 @@ impl Host {
     pub(super) fn settle(&mut self) -> Result<(), Failure> {
         let mut remaining = Vec::new();
         for item in std::mem::take(&mut self.closing) {
-            if item
-                .panes
-                .iter()
-                .any(|id| self.panes.get(id).is_some_and(|p| p.process.is_some()))
-            {
+            if item.panes.iter().any(|id| {
+                self.launches.contains_key(id)
+                    || self.panes.get(id).is_some_and(|p| p.process.is_some())
+            }) {
                 remaining.push(item);
                 continue;
             }

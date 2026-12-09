@@ -29,9 +29,10 @@ pub fn serve(path: &Path, pane: u64, instance: [u8; 16], launch: pty::Launch) ->
         exit: None,
         terminating: false,
         drain: None,
+        joining: Some(Instant::now() + Duration::from_secs(5)),
     };
     while server.step()? {
-        server.wait();
+        server.wait()?;
     }
     Ok(())
 }
@@ -48,6 +49,7 @@ struct Server {
     exit: Option<pty::Exit>,
     terminating: bool,
     drain: Option<Instant>,
+    joining: Option<Instant>,
 }
 
 impl Server {
@@ -60,6 +62,10 @@ impl Server {
         self.flush();
         if self.exit.is_none() || (!self.eof && !self.terminating) {
             return Ok(true);
+        }
+        if let Some(joining) = self.joining {
+            self.drain = Some(joining);
+            return Ok(Instant::now() < joining);
         }
         let deadline = self
             .drain
@@ -97,15 +103,20 @@ impl Server {
             link.send(&keeper::Event::Exit(convert(exit)))?;
         }
         self.link = Some(link);
+        self.joining = None;
+        self.drain = None;
         Ok(())
     }
 
     fn pump(&mut self) {
-        if self.eof {
+        if !self.readable() {
             return;
         }
         let mut buf = [0u8; CHUNK];
         for _ in 0..16 {
+            if !self.readable() {
+                break;
+            }
             match self.process.read(&mut buf) {
                 Ok(Transfer::Bytes(count)) => {
                     let chunk = &buf[..count];
@@ -124,6 +135,10 @@ impl Server {
                 }
             }
         }
+    }
+
+    fn readable(&self) -> bool {
+        !self.eof && !self.terminating && !self.link.as_ref().is_some_and(Pipe::congested)
     }
 
     fn requests(&mut self) {
@@ -215,25 +230,38 @@ impl Server {
         }
     }
 
+    fn deadline(&self) -> Option<Duration> {
+        self.drain
+            .into_iter()
+            .chain(self.process.deadline())
+            .min()
+            .map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    fn wait(&self) {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    fn ready(&self, writing: bool) -> bool {
-        if self.socket.ready() || self.process.readable() {
-            return true;
+    fn wait(&self) -> io::Result<()> {
+        use rustix::event::{PollFd, PollFlags};
+        let mut events = vec![PollFd::new(&self.socket.listener, PollFlags::IN)];
+        if let Some(link) = &self.link {
+            if link.buffered() {
+                return Ok(());
+            }
+            events.push(link.event(true));
         }
-        (writing && self.process.writable()) || self.link.as_ref().is_some_and(Pipe::ready)
+        self.process
+            .events(&mut events, !self.input.is_empty(), self.readable());
+        crate::ipc::poll(&mut events, self.deadline())?;
+        Ok(())
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    fn wait(&self) {
-        use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
+    fn wait(&self) -> io::Result<()> {
         let writing = !self.input.is_empty();
-        if self.ready(writing) {
-            return;
+        let readable = self.readable() && self.process.readable();
+        let writable = writing && self.process.writable();
+        let connected = self.socket.ready() || self.link.as_ref().is_some_and(Pipe::ready);
+        if readable || writable || connected {
+            return Ok(());
         }
         let mut events = Vec::new();
         if let Some(event) = self.socket.event() {
@@ -242,14 +270,9 @@ impl Server {
         if let Some(link) = &self.link {
             link.events(&mut events);
         }
-        self.process.events(&mut events, writing);
-        if events.is_empty() {
-            std::thread::sleep(Duration::from_millis(5));
-            return;
-        }
-        unsafe {
-            WaitForMultipleObjects(events.len() as u32, events.as_ptr(), 0, 20);
-        }
+        self.process.events(&mut events, writing, self.readable());
+        crate::ipc::windows::wait::wait(&events, self.deadline())?;
+        Ok(())
     }
 }
 

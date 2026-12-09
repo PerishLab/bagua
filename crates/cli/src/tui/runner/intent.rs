@@ -207,6 +207,10 @@ impl Runner {
 }
 
 impl Fence {
+    pub(super) fn deadline(&self) -> Instant {
+        self.started + Duration::from_secs(5)
+    }
+
     pub(super) fn overdue(&self) -> bool {
         self.started.elapsed() >= Duration::from_secs(5)
     }

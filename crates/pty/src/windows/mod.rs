@@ -68,8 +68,8 @@ impl Process {
         self.writer.as_ref().is_some_and(Writer::ready)
     }
 
-    pub fn events(&self, target: &mut Vec<HANDLE>, write: bool) {
-        if let Some(event) = self.reader.as_ref().and_then(Reader::event) {
+    pub fn events(&self, target: &mut Vec<HANDLE>, write: bool, read: bool) {
+        if read && let Some(event) = self.reader.as_ref().and_then(Reader::event) {
             target.push(event);
         }
         if write && let Some(event) = self.writer.as_ref().and_then(Writer::event) {
@@ -78,6 +78,10 @@ impl Process {
         if let Some(child) = &self.child {
             target.push(child.raw());
         }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline.filter(|_| !self.forced)
     }
 
     pub fn status(&self) -> Status {

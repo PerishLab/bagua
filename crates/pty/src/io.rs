@@ -1,4 +1,4 @@
-pub const CHUNK: usize = 4096;
+pub const CHUNK: usize = 32_768;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transfer {

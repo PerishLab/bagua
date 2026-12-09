@@ -64,24 +64,35 @@ impl Channel {
         Ok(())
     }
 
+    pub fn event(&self) -> rustix::event::PollFd<'_> {
+        use rustix::event::{PollFd, PollFlags};
+        let mut flags = PollFlags::IN;
+        if !self.queue.is_empty() {
+            flags |= PollFlags::OUT;
+        }
+        PollFd::new(&self.stream, flags)
+    }
+
     pub fn receive(&mut self) -> io::Result<Option<Message>> {
-        if let Some(message) = self.decoder.take().map_err(super::error)? {
-            return Ok(Some(message));
-        }
         let mut bytes = [0; 65_536];
-        let length = self.decoder.room().min(bytes.len());
-        match self.stream.read(&mut bytes[..length]) {
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "host connection closed",
-                ));
+        loop {
+            if let Some(message) = self.decoder.take().map_err(super::error)? {
+                return Ok(Some(message));
             }
-            Ok(count) => self.decoder.push(&bytes[..count]).map_err(super::error)?,
-            Err(error) if transient(&error) => return Ok(None),
-            Err(error) => return Err(error),
+            let length = self.decoder.room().min(bytes.len());
+            match self.stream.read(&mut bytes[..length]) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "host connection closed",
+                    ));
+                }
+                Ok(count) => self.decoder.push(&bytes[..count]).map_err(super::error)?,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                Err(error) => return Err(error),
+            }
         }
-        self.decoder.take().map_err(super::error)
     }
 }
 
@@ -95,6 +106,25 @@ fn transient(error: &io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fragments() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        rustix::net::sockopt::set_socket_send_buffer_size(&peer, 262_144).unwrap();
+        let mut channel = Channel::new(stream).unwrap();
+        let message = Message::Finished {
+            request: 1,
+            result: Err(wire::Fault {
+                code: "test".into(),
+                message: "x".repeat(150_000),
+            }),
+        };
+        let frame = wire::encode(&message, wire::FRAME).unwrap();
+        peer.write_all(&frame[..17]).unwrap();
+        assert!(channel.receive().unwrap().is_none());
+        peer.write_all(&frame[17..]).unwrap();
+        assert_eq!(channel.receive().unwrap(), Some(message));
+    }
+
     #[test]
     fn retention() {
         let (stream, mut peer) = UnixStream::pair().unwrap();

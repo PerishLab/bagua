@@ -5,6 +5,7 @@ mod server;
 mod spawn;
 
 pub(crate) use client::{Client, launch};
+pub(crate) use ring::CAPACITY as REPLAY;
 pub use server::serve;
 
 use protocol::wire::{Fault, Foreground, keeper};
@@ -16,6 +17,39 @@ pub(crate) enum Runner {
 }
 
 impl Runner {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn events<'a>(
+        &'a self,
+        target: &mut Vec<rustix::event::PollFd<'a>>,
+        write: bool,
+        read: bool,
+    ) -> bool {
+        match self {
+            Self::Direct(process) => {
+                process.events(target, write, read);
+                false
+            }
+            Self::Kept(client) => {
+                target.extend(client.event());
+                client.buffered(read)
+            }
+        }
+    }
+
+    pub fn encoded(&self) -> u64 {
+        match self {
+            Self::Direct(_) => 0,
+            Self::Kept(client) => client.encoded(),
+        }
+    }
+
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        match self {
+            Self::Direct(process) => process.deadline(),
+            Self::Kept(_) => None,
+        }
+    }
+
     pub fn record(&self) -> Option<workspace::Keeper> {
         match self {
             Self::Direct(_) => None,
@@ -65,20 +99,30 @@ impl Runner {
         }
     }
 
-    pub fn context(&mut self) -> Result<Foreground, Fault> {
+    pub fn describe(&mut self) -> Result<Option<Foreground>, Fault> {
         match self {
             Self::Direct(process) => {
-                crate::host::foreground::translate(process.context().map_err(fault)?)
+                crate::host::foreground::translate(process.context().map_err(fault)?).map(Some)
             }
+            Self::Kept(client) => {
+                client.describe()?;
+                Ok(None)
+            }
+        }
+    }
+
+    pub fn context(&mut self) -> Option<Result<Foreground, Fault>> {
+        match self {
+            Self::Direct(_) => None,
             Self::Kept(client) => client.context(),
         }
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    pub fn readable(&self) -> bool {
+    pub fn readable(&self, read: bool) -> bool {
         match self {
-            Self::Direct(process) => process.readable(),
-            Self::Kept(client) => client.readable(),
+            Self::Direct(process) => read && process.readable(),
+            Self::Kept(client) => client.readable(read),
         }
     }
 
@@ -91,9 +135,9 @@ impl Runner {
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    pub fn events(&self, target: &mut Vec<*mut std::ffi::c_void>, writing: bool) {
+    pub fn events(&self, target: &mut Vec<*mut std::ffi::c_void>, writing: bool, reading: bool) {
         match self {
-            Self::Direct(process) => process.events(target, writing),
+            Self::Direct(process) => process.events(target, writing, reading),
             Self::Kept(client) => client.events(target),
         }
     }
