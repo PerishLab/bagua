@@ -1,0 +1,209 @@
+use super::*;
+use protocol::{
+    Command, Request,
+    wire::{Diagnostics, Message, Read},
+};
+use workspace::{Geometry, Operation, Target};
+
+#[test]
+fn transitions() {
+    let mut host = Host::new();
+    let actor = host.connect().unwrap();
+    let session = Id::new(1).unwrap();
+    let pane = Id::new(3).unwrap();
+    for (id, command) in [
+        (1, Command::create(40, 10).unwrap()),
+        (
+            2,
+            Command::Workspace(Operation::Join {
+                session,
+                viewport: Geometry::new(40, 10).unwrap(),
+            }),
+        ),
+        (
+            3,
+            Command::Workspace(Operation::Acquire {
+                session,
+                fixed: None,
+            }),
+        ),
+        (
+            4,
+            Command::Subscribe {
+                target: Target::Session(session),
+                after: None,
+            },
+        ),
+    ] {
+        host.submit(actor, Request::identified(id, command).unwrap())
+            .unwrap();
+    }
+    host.panes
+        .get_mut(&pane)
+        .unwrap()
+        .engine
+        .feed(b"\x1b[10;1Hbottom\r\nnext")
+        .unwrap();
+    host.tick().unwrap();
+    while let Some(bytes) = host.output(actor) {
+        let count = bytes.len();
+        host.consume(actor, count);
+    }
+
+    host.submit(
+        actor,
+        Request::identified(
+            5,
+            Command::Workspace(Operation::Resize {
+                session,
+                geometry: Geometry::new(40, 6).unwrap(),
+            }),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let started = host.panes[&pane].burst.as_ref().unwrap().started;
+    host.panes
+        .get_mut(&pane)
+        .unwrap()
+        .burst
+        .as_mut()
+        .unwrap()
+        .absorb(started + Duration::from_millis(12), (512, 5), [9, 1, 2]);
+    host.tracker
+        .sync(host.panes[&pane].burst.as_ref().unwrap().record);
+    host.tick().unwrap();
+    host.tick().unwrap();
+    while let Some(bytes) = host.output(actor) {
+        let count = bytes.len();
+        host.consume(actor, count);
+    }
+
+    host.submit(
+        actor,
+        Request::identified(
+            6,
+            Command::History {
+                pane,
+                read: Read {
+                    ticket: 1,
+                    scope: None,
+                    top: None,
+                    back: 4,
+                    column: 0,
+                },
+            },
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    host.tick().unwrap();
+
+    let telemetry = host.telemetry();
+    assert_eq!(telemetry.terminal.resizes, 1);
+    assert_eq!(telemetry.terminal.vertical, 1);
+    assert_eq!(telemetry.terminal.openings, 1);
+    let list = host.transitions();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].pane, 3);
+    assert_eq!(list[0].width, (40, 40));
+    assert_eq!(list[0].height, (10, 6));
+    assert_eq!(list[0].cursor, (9, 5, 5));
+    assert_eq!(list[0].shifted, 4);
+    assert_eq!(list[0].delay, 12);
+    assert_eq!(list[0].bytes, 512);
+    assert_eq!(list[0].reads, 1);
+    assert_eq!(list[0].frames, 1);
+    assert_eq!(list[0].scrolled, 9);
+    assert_eq!(list[0].clears, 1);
+    assert_eq!(list[0].rewinds, 2);
+
+    for step in 0..20 {
+        let rows = if step % 2 == 0 { 7 } else { 8 };
+        host.submit(
+            actor,
+            Request::identified(
+                10 + step,
+                Command::Workspace(Operation::Resize {
+                    session,
+                    geometry: Geometry::new(40, rows).unwrap(),
+                }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    assert_eq!(host.transitions().len(), TRANSITIONS);
+    assert_eq!(host.transitions()[0].sequence, 6);
+
+    let legacy: Diagnostics = serde_json::from_str(
+        r#"{"instance":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"clients":1,"sessions":1,"panes":1,"draining":false}"#,
+    )
+    .unwrap();
+    assert!(legacy.transitions.is_empty());
+
+    let probe = host.connect().unwrap();
+    host.submit(probe, Request::identified(1, Command::Status).unwrap())
+        .unwrap();
+    let mut seen = false;
+    while let Some(bytes) = host.output(probe) {
+        let count = bytes.len();
+        let message: Message = protocol::wire::unpack(&bytes[4..]).unwrap();
+        if let Message::Status { state, .. } = message {
+            assert_eq!(state.transitions.len(), TRANSITIONS);
+            seen = true;
+        }
+        host.consume(probe, count);
+    }
+    assert!(seen);
+}
+
+#[test]
+fn expiry() {
+    let mut host = Host::new();
+    let actor = host.connect().unwrap();
+    let session = Id::new(1).unwrap();
+    let pane = Id::new(3).unwrap();
+    for (id, command) in [
+        (1, Command::create(40, 10).unwrap()),
+        (
+            2,
+            Command::Workspace(Operation::Join {
+                session,
+                viewport: Geometry::new(40, 10).unwrap(),
+            }),
+        ),
+        (
+            3,
+            Command::Workspace(Operation::Acquire {
+                session,
+                fixed: None,
+            }),
+        ),
+        (
+            4,
+            Command::Workspace(Operation::Resize {
+                session,
+                geometry: Geometry::new(40, 6).unwrap(),
+            }),
+        ),
+    ] {
+        host.submit(actor, Request::identified(id, command).unwrap())
+            .unwrap();
+    }
+    let started = host.panes[&pane].burst.as_ref().unwrap().started;
+    let target = host.panes.get_mut(&pane).unwrap();
+    target.record(started + Duration::from_millis(12), 512, [9, 1, 2]);
+    target.record(started + Duration::from_millis(2_100), 128, [3, 1, 1]);
+    host.tick().unwrap();
+
+    assert!(host.panes[&pane].burst.is_none());
+    let list = host.transitions();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].delay, 12);
+    assert_eq!(list[0].reads, 1);
+    assert_eq!(list[0].bytes, 512);
+    assert_eq!(list[0].scrolled, 9);
+    assert_eq!(list[0].clears, 1);
+    assert_eq!(list[0].rewinds, 2);
+}

@@ -61,12 +61,12 @@ impl Performer<'_> {
                     row.clear(style);
                 }
                 grid.soil(0..=(height - 1));
-                self.core.events.clear();
+                self.core.events.clear(!self.core.modes.alternate);
             }
             3 => {
                 if scrollback && !self.core.modes.alternate {
                     self.core.events.history.clear();
-                    self.core.events.clear();
+                    self.core.events.clear(true);
                     self.epochs += 1;
                 }
             }

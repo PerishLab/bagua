@@ -81,8 +81,10 @@ impl Host {
             }
             let before = (old, pane.engine.position().y, pane.engine.modes().alternate);
             pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
+            pane.tracked = pane.engine.revision();
             let after = (extent, pane.engine.position().y);
             pane.reset();
+            pane.staged = Some(pane.engine.snapshot());
             if let Some(process) = &mut pane.process
                 && let Err(error) =
                     process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())
@@ -100,6 +102,8 @@ impl Host {
         for id in ids {
             if let Some(pane) = self.panes.get_mut(id) {
                 pane.retiring = true;
+                pane.replay = None;
+                pane.staged = None;
                 if let Some(process) = &mut pane.process
                     && let Err(error) = process.retire()
                 {
