@@ -63,8 +63,10 @@ pub(super) struct Pane {
     pub held: Option<Instant>,
     pub released: bool,
     pub replay: Option<replay::Replay>,
+    pub wiped: Option<Instant>,
     pub synced: bool,
     pub aligned: bool,
+    pub stale: bool,
     pub tracked: Revision,
     pub retiring: bool,
     pub reported: bool,
@@ -96,8 +98,10 @@ impl Pane {
             held: None,
             released: false,
             replay: None,
+            wiped: None,
             synced: false,
             aligned: true,
+            stale: false,
             tracked,
             retiring: false,
             reported: false,
@@ -173,9 +177,7 @@ impl Pane {
         seen: Option<Revision>,
         telemetry: &mut wire::Telemetry,
     ) -> Result<(Revision, Arc<[u8]>), Failure> {
-        if !self.holding() {
-            self.staged = None;
-        }
+        self.sync();
         self.prepare(id, telemetry)?;
         let revision = self.engine.revision();
         if let Some(patch) = self.cached.as_ref().and_then(|item| item.matching(seen)) {

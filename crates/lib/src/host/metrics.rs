@@ -146,7 +146,7 @@ impl Host {
             .resized
             .map_or(0, |prior| millis(now.saturating_duration_since(prior)));
         pane.resized = Some(now);
-        pane.replay = None;
+        pane.silence();
         pane.synced = false;
         let record = self.tracker.open(id, gap, (before, after));
         pane.burst = Some(Burst::new(now, record));

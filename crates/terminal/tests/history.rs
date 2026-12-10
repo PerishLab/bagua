@@ -195,3 +195,44 @@ fn bounce() {
     assert_eq!(restored.cursor().position, Point { x: 6, y: 1 });
     assert_eq!(engine.history().count(), before);
 }
+
+#[test]
+fn footer() {
+    let tall = Extent::new(56, 46).unwrap();
+    let short = Extent::new(56, 27).unwrap();
+    let mut engine = Engine::new(tall, 20).unwrap();
+    engine
+        .feed(b"\x1b[44;1Hinput\x1b[45;1Hrule\x1b[46;1Hstatus\x1b[44;6H")
+        .unwrap();
+    engine.resize(short).unwrap();
+    let shrunk = engine.snapshot();
+    assert_eq!(shrunk.cursor().position, Point { x: 5, y: 24 });
+    assert_eq!(shrunk.cell(Point { x: 0, y: 24 }).unwrap().text, "i");
+    assert_eq!(shrunk.cell(Point { x: 0, y: 25 }).unwrap().text, "r");
+    assert_eq!(shrunk.cell(Point { x: 0, y: 26 }).unwrap().text, "s");
+
+    let mut padded = Engine::new(tall, 20).unwrap();
+    padded
+        .feed(b"\x1b[11;1Hprompt\x1b[20;1H    \x1b[11;7H")
+        .unwrap();
+    padded.resize(short).unwrap();
+    assert_eq!(padded.snapshot().cursor().position, Point { x: 6, y: 10 });
+
+    let mut styled = Engine::new(tall, 20).unwrap();
+    styled
+        .feed(b"\x1b[44;1Hcmd\x1b[46;1H\x1b[7m    \x1b[0m\x1b[44;4H")
+        .unwrap();
+    styled.resize(short).unwrap();
+    assert_eq!(styled.snapshot().cursor().position, Point { x: 3, y: 24 });
+    styled.resize(Extent::new(56, 1).unwrap()).unwrap();
+    assert_eq!(styled.snapshot().cursor().position, Point { x: 3, y: 0 });
+
+    let mut distant = Engine::new(tall, 20).unwrap();
+    distant
+        .feed(b"\x1b[6;1Hhead\x1b[46;1Htail\x1b[6;5H")
+        .unwrap();
+    distant.resize(short).unwrap();
+    let kept = distant.snapshot();
+    assert_eq!(kept.cursor().position, Point { x: 4, y: 5 });
+    assert_eq!(kept.cell(Point { x: 0, y: 5 }).unwrap().text, "h");
+}

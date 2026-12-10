@@ -1,3 +1,5 @@
+mod roundtrip;
+
 use super::*;
 use protocol::{
     Command, Input, Reply,

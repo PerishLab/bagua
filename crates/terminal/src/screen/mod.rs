@@ -52,6 +52,11 @@ impl Cell {
         self.width == 1 && self.text.is_empty() && self.style == Style::new()
     }
 
+    pub fn occupied(&self) -> bool {
+        let glyph = !self.text.is_empty() && self.text != " ";
+        glyph || self.style != Style::new() || self.link.is_some()
+    }
+
     pub fn erase(&mut self, style: Style) {
         self.text.clear();
         self.width = 1;

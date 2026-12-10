@@ -103,37 +103,22 @@ impl Host {
         }
         let pane = self.panes.get_mut(&id).unwrap();
         let old = pane.engine.extent();
-        if old == extent && pane.aligned {
-            return Ok(None);
+        if old == extent {
+            pane.refresh()?;
+            if std::mem::replace(&mut pane.aligned, true) {
+                return Ok(None);
+            }
+            return Ok(pane.resize(extent));
         }
         pane.aligned = true;
-        if old == extent {
-            let mut result = None;
-            if let Some(process) = &mut pane.process
-                && let Err(error) =
-                    process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())
-            {
-                pane.fault = Some(error.clone());
-                pane.reported = false;
-                result = Some(error);
-            }
-            return Ok(result);
-        }
+        pane.stale = false;
         let before = (old, pane.engine.position().y, pane.engine.modes().alternate);
         pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
         pane.tracked = pane.engine.revision();
         let after = (extent, pane.engine.position().y);
         pane.reset();
         pane.staged = Some(pane.engine.snapshot());
-        let mut result = None;
-        if let Some(process) = &mut pane.process
-            && let Err(error) =
-                process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())
-        {
-            pane.fault = Some(error.clone());
-            pane.reported = false;
-            result = Some(error);
-        }
+        let result = pane.resize(extent);
         self.resized(id, before, after);
         Ok(result)
     }
@@ -141,12 +126,14 @@ impl Host {
     pub(super) fn geometry(&mut self) -> Result<Option<Fault>, Failure> {
         let mut result = None;
         for id in self.live() {
-            if !self.panes.contains_key(&id) {
-                let extent = self.extent(id)?;
+            let extent = self.extent(id)?;
+            let exposed = self.exposed(id);
+            let Some(pane) = self.panes.get_mut(&id) else {
                 self.panes.insert(id, Pane::new(extent, self.history)?);
                 continue;
-            }
-            if !self.exposed(id) {
+            };
+            if !exposed {
+                pane.diverge(extent);
                 continue;
             }
             if let Some(error) = self.align(id)? {
@@ -160,7 +147,7 @@ impl Host {
         for id in ids {
             if let Some(pane) = self.panes.get_mut(id) {
                 pane.retiring = true;
-                pane.replay = None;
+                pane.silence();
                 pane.staged = None;
                 if let Some(process) = &mut pane.process
                     && let Err(error) = process.retire()
