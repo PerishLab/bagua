@@ -73,9 +73,35 @@ pub struct Engine {
     pub revisions: u64,
     pub coalesced: u64,
     pub published: u64,
+    pub resizes: u64,
+    pub vertical: u64,
+    pub scrolled: u64,
+    pub clears: u64,
+    pub openings: u64,
     pub feed: Histogram,
     pub snapshot: Histogram,
     pub history: Histogram,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Transition {
+    pub sequence: u64,
+    pub pane: u64,
+    pub gap: u64,
+    pub width: (u16, u16),
+    pub height: (u16, u16),
+    pub cursor: (u16, u16, u16),
+    pub shifted: u16,
+    pub alternate: bool,
+    pub delay: u64,
+    pub span: u64,
+    pub bytes: u64,
+    pub reads: u64,
+    pub frames: u64,
+    pub scrolled: u64,
+    pub clears: u64,
+    pub rewinds: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -77,6 +77,7 @@ pub(super) struct Runner {
     image: Option<protocol::wire::Image>,
     restarting: bool,
     activity: Option<Instant>,
+    counts: [u64; 4],
     measured: client::Metrics,
 }
 
@@ -112,6 +113,7 @@ impl Runner {
             image: None,
             restarting: false,
             activity: None,
+            counts: [0; 4],
             measured: client::Metrics::default(),
         }
     }
@@ -207,6 +209,7 @@ impl Runner {
             self.channel.flush()?;
             if self.app.dirty() && !self.suspended && self.cadence(&presentation).is_zero() {
                 terminal.present(self.app.paint()?)?;
+                self.counts[2] = self.counts[2].saturating_add(u64::from(self.app.projecting()));
                 self.app.clean();
                 presentation.paint(self.size, Instant::now());
             }

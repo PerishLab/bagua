@@ -5,6 +5,8 @@ pub struct Report {
     pub revision: Revision,
     pub unsupported: u64,
     pub bells: u64,
+    pub scrolled: u64,
+    pub clears: u64,
     pub replies: Vec<u8>,
 }
 
@@ -30,6 +32,8 @@ pub(crate) struct Events {
     pub held: usize,
     unsupported: u64,
     bells: u64,
+    scrolled: u64,
+    clears: u64,
     replies: Vec<u8>,
 }
 
@@ -51,6 +55,14 @@ impl Events {
 
     pub fn penalize(&mut self, amount: u64) {
         self.unsupported = self.unsupported.saturating_add(amount);
+    }
+
+    pub fn scroll(&mut self, lines: u64) {
+        self.scrolled = self.scrolled.saturating_add(lines);
+    }
+
+    pub fn clear(&mut self) {
+        self.clears = self.clears.saturating_add(1);
     }
 
     pub fn reset(&mut self) {
@@ -89,6 +101,8 @@ impl Events {
             revision,
             unsupported: std::mem::take(&mut self.unsupported),
             bells: std::mem::take(&mut self.bells),
+            scrolled: std::mem::take(&mut self.scrolled),
+            clears: std::mem::take(&mut self.clears),
             replies: std::mem::take(&mut self.replies),
         }
     }
@@ -118,5 +132,34 @@ fn query(posture: Posture, sequence: Sequence<'_>) -> Option<String> {
             posture.extent.width()
         )),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Engine, Extent, Point};
+
+    #[test]
+    fn signals() {
+        let mut engine = Engine::new(Extent::new(10, 3).unwrap(), 16).unwrap();
+        let report = engine.feed(b"a\r\nb\r\nc\r\nd\r\ne").unwrap();
+        assert_eq!(report.scrolled, 2);
+        assert_eq!(report.clears, 0);
+        assert_eq!(engine.position(), Point { x: 1, y: 2 });
+
+        let cleared = engine.feed(b"\x1b[2J\x1b[3J").unwrap();
+        assert_eq!(cleared.scrolled, 0);
+        assert_eq!(cleared.clears, 2);
+
+        let alternate = engine
+            .feed(b"\x1b[?1049h1\r\n2\r\n3\r\n4\x1b[2J\x1b[3J")
+            .unwrap();
+        assert_eq!(alternate.scrolled, 0);
+        assert_eq!(alternate.clears, 1);
+
+        let region = engine
+            .feed(b"\x1b[?1049l\x1b[2;3r\x1b[3;1Hx\r\ny\r\nz")
+            .unwrap();
+        assert_eq!(region.scrolled, 0);
     }
 }

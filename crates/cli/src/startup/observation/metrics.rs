@@ -41,6 +41,31 @@ fn aggregate(current: Telemetry, previous: Telemetry) -> Map<String, Value> {
             current.terminal.published,
             previous.terminal.published,
         ),
+        (
+            "terminal.resizes",
+            current.terminal.resizes,
+            previous.terminal.resizes,
+        ),
+        (
+            "terminal.vertical",
+            current.terminal.vertical,
+            previous.terminal.vertical,
+        ),
+        (
+            "terminal.scrolled",
+            current.terminal.scrolled,
+            previous.terminal.scrolled,
+        ),
+        (
+            "terminal.clears",
+            current.terminal.clears,
+            previous.terminal.clears,
+        ),
+        (
+            "terminal.openings",
+            current.terminal.openings,
+            previous.terminal.openings,
+        ),
         ("ipc.drops", current.ipc.drops, previous.ipc.drops),
         ("ipc.partials", current.ipc.partials, previous.ipc.partials),
     ];
@@ -91,24 +116,23 @@ pub(crate) fn client(
         return;
     };
     let mut values = Map::new();
-    metric(
-        &mut values,
-        "tty.frames",
-        "counter",
-        current.frames.saturating_sub(previous.frames),
-    );
-    metric(
-        &mut values,
-        "tty.bytes",
-        "counter",
-        current.bytes.saturating_sub(previous.bytes),
-    );
-    metric(
-        &mut values,
-        "tty.splits",
-        "counter",
-        current.splits.saturating_sub(previous.splits),
-    );
+    let counters = [
+        ("tty.frames", current.frames, previous.frames),
+        ("tty.bytes", current.bytes, previous.bytes),
+        ("tty.splits", current.splits, previous.splits),
+        ("tty.resizes", current.resizes, previous.resizes),
+        ("tty.reports", current.reports, previous.reports),
+        ("tty.projections", current.projections, previous.projections),
+        ("tty.scrolls", current.scrolls, previous.scrolls),
+    ];
+    for (name, current, previous) in counters {
+        metric(
+            &mut values,
+            name,
+            "counter",
+            current.saturating_sub(previous),
+        );
+    }
     quantiles(&mut values, "tty.flush", current.flush, previous.flush);
     emit(engine, context, "client", values);
 }
@@ -151,11 +175,36 @@ mod tests {
     fn numeric() {
         let mut sample = Telemetry::default();
         sample.pty.rx = 123;
+        sample.terminal.resizes = 4;
+        sample.terminal.vertical = 3;
+        sample.terminal.scrolled = 27;
+        sample.terminal.clears = 2;
+        sample.terminal.openings = 1;
         for value in [2, 12, 20, 40, 82] {
             sample.host.tick.record(value);
         }
         let values = aggregate(sample, Telemetry::default());
         assert_eq!(values["pty.rx"], json!({"kind": "counter", "value": 123}));
+        assert_eq!(
+            values["terminal.resizes"],
+            json!({"kind": "counter", "value": 4})
+        );
+        assert_eq!(
+            values["terminal.vertical"],
+            json!({"kind": "counter", "value": 3})
+        );
+        assert_eq!(
+            values["terminal.scrolled"],
+            json!({"kind": "counter", "value": 27})
+        );
+        assert_eq!(
+            values["terminal.clears"],
+            json!({"kind": "counter", "value": 2})
+        );
+        assert_eq!(
+            values["terminal.openings"],
+            json!({"kind": "counter", "value": 1})
+        );
         assert_eq!(values["host.tick.p50"]["value"], 31);
         assert!(values.values().all(|metric| metric["value"].is_u64()));
         assert!(
@@ -163,5 +212,13 @@ mod tests {
                 .values()
                 .all(|metric| matches!(metric["kind"].as_str(), Some("counter" | "gauge")))
         );
+        let resize = protocol::Command::Workspace(workspace::Operation::Resize {
+            session: workspace::Id::new(1).unwrap(),
+            geometry: workspace::Geometry::new(80, 24).unwrap(),
+        });
+        assert!(matches!(
+            super::super::event::kind(&resize),
+            Some(super::super::event::Kind::Resize)
+        ));
     }
 }

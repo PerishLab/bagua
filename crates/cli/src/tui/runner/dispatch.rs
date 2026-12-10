@@ -94,7 +94,13 @@ impl Runner {
             crate::observation::event::kind(&request.command),
             (request.id, crate::observation::event::Stage::Sent),
         );
+        if matches!(job, Job::Resize) {
+            self.counts[1] = self.counts[1].saturating_add(1);
+            self.active();
+        }
         if let Command::History { pane, read } = &request.command {
+            self.counts[3] = self.counts[3].saturating_add(1);
+            self.active();
             self.app.bind(self.next, *pane, read);
         }
         if intent::mutation(&request.command) {

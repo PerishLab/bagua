@@ -44,6 +44,7 @@ pub struct Host {
     foreground: BTreeMap<Id, foreground::Pending>,
     launches: BTreeMap<Id, action::launch::Launch>,
     telemetry: protocol::wire::Telemetry,
+    tracker: metrics::Tracker,
     panes: BTreeMap<Id, Pane>,
     clients: BTreeMap<Id, Client>,
     next: u64,

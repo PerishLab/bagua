@@ -155,6 +155,7 @@ impl Host {
             draining: self.draining,
             isolated: self.isolated,
             telemetry: Some(Box::new(self.telemetry())),
+            transitions: self.transitions(),
         };
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(actor, Message::Status { request, state })?;

@@ -28,7 +28,11 @@ impl Host {
             return Err(Failure::Pending);
         }
         self.check(pane, &read)?;
+        let opening = read.scope.is_none();
         self.clients.get_mut(&actor).unwrap().history = Some((request, pane, read));
+        if opening {
+            self.telemetry.terminal.openings = self.telemetry.terminal.openings.saturating_add(1);
+        }
         self.reply(actor, request, Ok(Status::Admitted))
     }
 

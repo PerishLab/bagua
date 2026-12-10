@@ -26,6 +26,7 @@ fn append(engine: &Engine, context: &Context, value: Value) {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
     Workspace,
+    Resize,
     Start,
     Describe,
     Shutdown,
@@ -45,9 +46,8 @@ pub(crate) enum Stage {
 pub(crate) fn kind(command: &protocol::Command) -> Option<Kind> {
     use protocol::Command;
     match command {
-        Command::Workspace(workspace::Operation::Read | workspace::Operation::Resize { .. }) => {
-            None
-        }
+        Command::Workspace(workspace::Operation::Read) => None,
+        Command::Workspace(workspace::Operation::Resize { .. }) => Some(Kind::Resize),
         Command::Workspace(_) => Some(Kind::Workspace),
         Command::Start { .. } | Command::Shell { .. } => Some(Kind::Start),
         Command::Describe(_) => Some(Kind::Describe),
@@ -116,6 +116,7 @@ impl Scope<'_> {
         }
         let operation = match kind {
             Kind::Workspace => "workspace",
+            Kind::Resize => "resize",
             Kind::Start => "start",
             Kind::Describe => "describe",
             Kind::Shutdown => "shutdown",

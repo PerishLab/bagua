@@ -46,7 +46,7 @@ host 拥有权威终端状态，client 绘制。不得为迁就慢 client 丢弃
 
 wire14 采用 `0x8E` 二进制分帧（保留 JSON 读取回退以兼容旧 host 排空升级），为热路径呈现引入基于 `Replica::Delta` 的行段增量 `Message::Patch`（baseline 缺失、几何变更或超半屏脏单元自动回退完整 `Message::Screen`，`Command::Inspect` 始终交付完整 `Message::Screen` 与 `Message::Process`，订阅呈现对未变 `Message::Process` 去重），并承接 `Command::Shell { pane, cwd }`、显式 header 边、automatic-name 标志、每次运行的 host `instance` nonce、`CompatibilityWitness`（`schema`、`min`、`release`）、分平台 `Upgrade` 能力、可靠 `Message::Lifecycle`、`Command::Status` 与 `Command::Drain`。Windows host 在 `Hello` 与 `Status` 依据自身会话报告 `isolated`，Session 0 为 true。客户端状态栏显示 `[session-0]`，模板字段 `host.isolated` 在隔离时为 `1`，其余为空。默认 `enter` 附着在 OS peer 认证与 `CompatibilityWitness` 匹配时允许跨二进制 attach，并露出 `[host-drift]`；`--strict-image` 强制精确可执行文件身份，缺失或不匹配 witness 闭失败。
 
-`status` 的 `Diagnostics.telemetry` 报告 host、PTY 传输、terminal 与 IPC 的进程内数值计数和延迟直方图。启用 `[locus]` 后，host 和交互 client 在 15 秒活动窗口及正常退出时提交数值计数与分位数，空闲窗口不提交指标。Linux 由文件描述符与工作截止时间唤醒，Windows 等待全部活跃原生事件。keeper Describe 在 host 上有界异步完成。
+`status` 的 `Diagnostics.telemetry` 报告 host、PTY 传输、terminal（含已应用尺寸变更、纯垂直变更、主屏历史滚入行数、整屏/历史擦除与首次历史浏览打开计数）与 IPC 的进程内数值计数和延迟直方图，`Diagnostics.transitions` 保留最近最多 16 条纯数值窗格尺寸迁移及缩扩后有界窗口内的 PTY 突发与呈现帧摘要。启用 `[locus]` 后，host 和交互 client（含原始尺寸通知、已上报尺寸请求、临时尺寸投影帧与历史读取计数，以及离散 `resize` 请求收据）在 15 秒活动窗口及正常退出时提交数值计数与分位数，空闲窗口不提交指标。Linux 由文件描述符与工作截止时间唤醒，Windows 等待全部活跃原生事件。keeper Describe 在 host 上有界异步完成。
 
 ### 终端、PTY、历史与平台
 

@@ -151,6 +151,9 @@ impl Host {
         client.cursor = Some(id);
         client.seen.insert(id, revision);
         let request = client.wanted.remove(&id);
+        if !inspect {
+            self.framed(id);
+        }
         let observation = self.panes[&id].observation(id);
         if request.is_some() || self.clients[&actor].observed.get(&id) != Some(&observation) {
             self.deliver(actor, observation)?;

@@ -62,6 +62,8 @@ pub(super) struct Pane {
     pub reported: bool,
     pub baseline: Option<Baseline>,
     pub cached: Option<Cached>,
+    pub resized: Option<Instant>,
+    pub burst: Option<super::metrics::Burst>,
 }
 
 impl Pane {
@@ -86,6 +88,8 @@ impl Pane {
             reported: false,
             baseline: None,
             cached: None,
+            resized: None,
+            burst: None,
         })
     }
 
