@@ -7,33 +7,40 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use terminal::Revision;
+use terminal::{Extent, Revision};
 use workspace::Id;
 
 const WINDOW: Duration = Duration::from_millis(500);
 const QUIET: Duration = Duration::from_millis(45);
+const BURST: Duration = Duration::from_millis(120);
 const LIMIT: Duration = Duration::from_millis(900);
+
+fn pause(scrolling: bool) -> Duration {
+    if scrolling { BURST } else { QUIET }
+}
 
 #[derive(Clone, Copy)]
 pub(in crate::host) struct Replay {
     pub until: Instant,
     pub limit: Instant,
+    pub scrolling: bool,
 }
 
 impl Replay {
-    pub fn start(now: Instant) -> Self {
-        let limit = now + LIMIT;
+    pub fn start(now: Instant, limit: Instant, scrolling: bool) -> Self {
         Self {
-            until: (now + QUIET).min(limit),
+            until: (now + pause(scrolling)).min(limit),
             limit,
+            scrolling,
         }
     }
 
-    pub fn extend(&mut self, now: Instant) -> bool {
+    pub fn extend(&mut self, now: Instant, scrolling: bool) -> bool {
         if now >= self.until {
             return false;
         }
-        self.until = (now + QUIET).min(self.limit);
+        self.scrolling |= scrolling;
+        self.until = (now + pause(self.scrolling)).min(self.limit);
         now < self.until
     }
 }
@@ -107,24 +114,80 @@ impl Pane {
         Ok((revision, encoded))
     }
 
-    pub(in crate::host) fn defer(&mut self, now: Instant, clears: u64, synchronized: bool) {
+    pub(in crate::host) fn silence(&mut self) {
+        self.replay = None;
+        self.wiped = None;
+    }
+
+    pub(in crate::host) fn diverge(&mut self, extent: Extent) {
+        self.stale |= self.engine.extent() != extent;
+    }
+
+    pub(in crate::host) fn refresh(&mut self) -> Result<(), Failure> {
+        if !std::mem::replace(&mut self.stale, false) {
+            return Ok(());
+        }
+        self.tracked = self.engine.touch().map_err(|_| Failure::Payload)?;
+        self.reset();
+        Ok(())
+    }
+
+    pub(in crate::host) fn resize(&mut self, extent: Extent) -> Option<wire::Fault> {
+        let size = pty::Size::new(extent.width(), extent.height())?;
+        let error = self.process.as_mut()?.resize(size).err()?;
+        self.fault = Some(error.clone());
+        self.reported = false;
+        Some(error)
+    }
+
+    pub(super) fn sync(&mut self) {
+        if self.holding() {
+            return;
+        }
+        let changed = self
+            .staged
+            .as_ref()
+            .is_none_or(|snapshot| snapshot.revision() != self.engine.revision());
+        if self.wiped.is_some() {
+            if changed {
+                self.staged = Some(self.engine.snapshot());
+            }
+        } else if self.staged.is_some() && changed {
+            self.staged = None;
+        }
+    }
+
+    pub(in crate::host) fn defer(&mut self, now: Instant, activity: [u64; 2], synchronized: bool) {
+        let [clears, scrolled] = activity;
         if synchronized || self.engine.synchronized() {
             self.synced = true;
-            self.replay = None;
+            self.silence();
             return;
         }
         if !self.primary() {
-            self.replay = None;
+            self.silence();
             return;
         }
+        if self.wiped.is_some_and(|limit| now >= limit) {
+            self.wiped = None;
+        }
+        let scrolling = scrolled > 0;
         if let Some(replay) = &mut self.replay {
-            if !replay.extend(now) {
-                self.replay = None;
+            if replay.extend(now, scrolling) {
+                return;
+            }
+            self.replay = None;
+        }
+        if let Some(limit) = self.wiped {
+            if clears > 0 || scrolling {
+                self.replay = Some(Replay::start(now, limit, scrolling));
             }
             return;
         }
         if clears > 0 && self.eligible(now) {
-            self.replay = Some(Replay::start(now));
+            let limit = now + LIMIT;
+            self.wiped = Some(limit);
+            self.replay = Some(Replay::start(now, limit, scrolling));
         }
     }
 
@@ -140,7 +203,11 @@ impl Pane {
         if expired || !self.replayable() {
             self.replay = None;
         }
+        if !self.replayable() || self.wiped.is_some_and(|limit| now >= limit) {
+            self.wiped = None;
+        }
         if !self.holding()
+            && self.wiped.is_none()
             && self
                 .resized
                 .is_some_and(|at| now.saturating_duration_since(at) > WINDOW)

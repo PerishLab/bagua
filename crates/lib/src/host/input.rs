@@ -297,7 +297,7 @@ impl Pane {
         metrics.terminal.clears = metrics.terminal.clears.saturating_add(clears);
         self.record(now, count, [scrolled, clears, rewinds]);
         if !bytes.is_empty() {
-            self.defer(now, primary, synchronized);
+            self.defer(now, [primary, scrolled], synchronized);
         }
         let total = self.bytes.saturating_add(count);
         if matches!(self.process, Some(crate::keeper::Runner::Kept(_))) {

@@ -202,11 +202,10 @@ impl Grid {
         }
         self.top = 0;
         self.bottom = old.height() - 1;
-        let delta = old.height().abs_diff(extent.height());
         let buffer = Arc::make_mut(&mut self.buffer);
         let shift = if extent.height() < old.height() {
-            let excess = old.height() - self.cursor.y - 1;
-            let pushed = delta.saturating_sub(excess);
+            let target = anchor(&buffer.rows, self.cursor.y, extent.height());
+            let pushed = target.saturating_sub(extent.height() - 1);
             let moved = usize::from(pushed).min(buffer.rows.len());
             for row in &mut buffer.rows[..moved] {
                 row.reset();
@@ -266,5 +265,16 @@ impl Grid {
                 *slot = Some((0, width));
             }
         }
+    }
+}
+
+fn anchor(rows: &[Row], cursor: u16, height: u16) -> u16 {
+    let start = usize::from(cursor).saturating_add(1);
+    let found = (start..rows.len())
+        .rfind(|&row| rows[row].cells.iter().any(crate::Cell::occupied))
+        .map(|row| row as u16);
+    match found {
+        Some(row) if row.saturating_sub(cursor) < height => row,
+        _ => cursor,
     }
 }

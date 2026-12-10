@@ -113,3 +113,80 @@ fn pressure() {
     fresh.feed(&next.render(None)).unwrap();
     assert_eq!(screen.snapshot().contents(), fresh.snapshot().contents());
 }
+
+#[test]
+fn footer() {
+    let actor = Id::new(100).unwrap();
+    let mut world = World::default();
+    world
+        .apply(
+            actor,
+            workspace::Operation::Enter(workspace::Entry {
+                name: "workspace".into(),
+                viewport: Geometry::new(56, 46).unwrap(),
+                create: true,
+                observe: false,
+                fixed: false,
+            }),
+        )
+        .unwrap();
+    let mut app = App::new(actor, Id::new(1).unwrap(), Extent::new(56, 46).unwrap());
+    app.catalog(world.snapshot()).unwrap();
+
+    let mut engine = terminal::Engine::new(Extent::new(56, 46).unwrap(), 0).unwrap();
+    engine
+        .feed(b"\x1b[44;1Hinput\x1b[45;1Hrule\x1b[46;1Hstatus\x1b[44;6H")
+        .unwrap();
+    app.accept(Message::Screen {
+        pane: Id::new(3).unwrap(),
+        state: Screen::from(&engine.snapshot()),
+    })
+    .unwrap();
+
+    app.resize(Extent::new(56, 27).unwrap());
+    assert!(app.projecting());
+    let projected = app.paint().unwrap();
+    let inset = app.decor.status.inset();
+    assert_eq!(
+        projected.cursor,
+        Some(Point {
+            x: 5,
+            y: 24 + inset
+        })
+    );
+    let mut drawn = terminal::Engine::new(projected.extent, 0).unwrap();
+    drawn.feed(b"\x1b[?7l").unwrap();
+    drawn.feed(&projected.render(None)).unwrap();
+    let view = drawn.snapshot();
+    assert_eq!(
+        view.cell(Point {
+            x: 0,
+            y: 24 + inset
+        })
+        .unwrap()
+        .text,
+        "i"
+    );
+    assert_eq!(
+        view.cell(Point {
+            x: 0,
+            y: 25 + inset
+        })
+        .unwrap()
+        .text,
+        "r"
+    );
+    assert_eq!(
+        view.cell(Point {
+            x: 0,
+            y: 26 + inset
+        })
+        .unwrap()
+        .text,
+        "s"
+    );
+
+    app.resize(Extent::new(56, 1 + inset).unwrap());
+    let single = app.paint().unwrap();
+    assert_eq!(single.cursor, Some(Point { x: 5, y: inset }));
+}

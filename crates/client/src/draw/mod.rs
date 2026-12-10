@@ -237,11 +237,26 @@ impl App {
 }
 
 pub(crate) fn origin(screen: &Screen, place: Placement) -> u16 {
-    screen
-        .cursor
-        .position
-        .y
-        .saturating_sub(place.rect.geometry.rows() - 1)
+    let rows = place.rect.geometry.rows();
+    if rows >= screen.extent.height() {
+        return 0;
+    }
+    let cursor = screen.cursor.position.y;
+    let width = usize::from(screen.extent.width());
+    let start = usize::from(cursor).saturating_add(1);
+    let found = (start..usize::from(screen.extent.height()))
+        .rfind(|&row| {
+            screen
+                .cells
+                .get(row * width..(row + 1) * width)
+                .is_some_and(|slice| slice.iter().any(terminal::Cell::occupied))
+        })
+        .map(|row| row as u16);
+    let target = match found {
+        Some(row) if row.saturating_sub(cursor) < rows => row,
+        _ => cursor,
+    };
+    target.saturating_sub(rows - 1)
 }
 
 fn heading(place: Placement) -> u16 {

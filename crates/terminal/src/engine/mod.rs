@@ -111,6 +111,14 @@ impl Engine {
         Ok(revision)
     }
 
+    pub fn touch(&mut self) -> Result<Revision, Failure> {
+        let revision = self.revision.next().ok_or(Failure::Revision)?;
+        let epoch = self.epoch.checked_add(1).ok_or(Failure::Revision)?;
+        self.revision = revision;
+        self.epoch = epoch;
+        Ok(revision)
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let grid = self.core.grid();
         let width = self.extent.width();

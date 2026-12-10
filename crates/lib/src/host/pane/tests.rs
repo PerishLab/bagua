@@ -1,3 +1,4 @@
+mod bursts;
 use super::super::Host;
 use protocol::{Command, Request, wire::Message};
 use std::time::{Duration, Instant};
