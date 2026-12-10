@@ -1,4 +1,4 @@
-use super::Telemetry;
+use super::{Telemetry, Transition};
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: u64 = 0x6261_6775_615f_000e;
@@ -68,4 +68,6 @@ pub struct Diagnostics {
     pub isolated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telemetry: Option<Box<Telemetry>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<Transition>,
 }

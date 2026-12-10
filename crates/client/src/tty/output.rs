@@ -13,6 +13,10 @@ pub struct Metrics {
     pub frames: u64,
     pub bytes: u64,
     pub splits: u64,
+    pub resizes: u64,
+    pub reports: u64,
+    pub projections: u64,
+    pub scrolls: u64,
     pub flush: Histogram,
 }
 

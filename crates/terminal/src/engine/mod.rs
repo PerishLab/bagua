@@ -60,12 +60,21 @@ impl Engine {
         self.extent
     }
 
+    pub fn position(&self) -> Point {
+        let grid = self.core.grid();
+        Point {
+            x: grid.cursor.x.min(self.extent.width() - 1),
+            y: grid.cursor.y,
+        }
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) -> Result<Report, Failure> {
         if bytes.len() > CHUNK {
             return Err(Failure::Capacity);
         }
         if !bytes.is_empty() {
             let revision = self.revision.next().ok_or(Failure::Revision)?;
+            let before = self.core.events.history.range().next;
             let mut performer = Performer {
                 core: &mut self.core,
                 epochs: 0,
@@ -73,6 +82,8 @@ impl Engine {
             };
             self.driver.process(&mut performer, bytes);
             let epochs = performer.epochs;
+            let after = self.core.events.history.range().next;
+            self.core.events.scroll(after.saturating_sub(before));
             self.epoch = self.epoch.checked_add(epochs).ok_or(Failure::Revision)?;
             if self.core.events.synchronized {
                 self.core.events.held = self.core.events.held.saturating_add(bytes.len());

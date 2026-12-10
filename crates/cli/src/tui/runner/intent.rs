@@ -133,6 +133,7 @@ impl Runner {
             Some(Kind::Workspace)
         } else {
             match self.jobs.get(&request) {
+                Some(Job::Resize) => Some(Kind::Resize),
                 Some(Job::Start(_)) => Some(Kind::Start),
                 Some(Job::Resolve { .. } | Job::Metadata { .. }) => Some(Kind::Describe),
                 Some(Job::Header { .. }) => Some(Kind::Workspace),

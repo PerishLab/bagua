@@ -48,6 +48,9 @@ impl Host {
             let before = self.observer.as_ref().map(|_| pane.facts());
             let revision = pane.engine.revision();
             let completions = pane.pump(&mut self.telemetry);
+            if let Some(burst) = &pane.burst {
+                self.tracker.sync(burst.record);
+            }
             if revision != pane.engine.revision() {
                 let engine = &mut self.telemetry.terminal;
                 engine.revisions = engine.revisions.saturating_add(1);
@@ -235,20 +238,31 @@ impl Pane {
                         .short
                         .saturating_add(u64::from(count < bytes.len()));
                     let started = std::time::Instant::now();
+                    let mut scrolled = 0u64;
+                    let mut clears = 0u64;
+                    let mut rewinds = 0u64;
                     for chunk in bytes[..count].chunks(terminal::CHUNK) {
+                        let prior = self.engine.position().y;
                         let report = self
                             .engine
                             .feed(chunk)
                             .map_err(|_| Fault::from(Failure::Payload))?;
+                        let current = self.engine.position().y;
                         self.replies.extend(report.replies);
                         self.unsupported = self.unsupported.saturating_add(report.unsupported);
                         self.bells = self.bells.saturating_add(report.bells);
+                        scrolled = scrolled.saturating_add(report.scrolled);
+                        clears = clears.saturating_add(report.clears);
+                        rewinds = rewinds.saturating_add(u64::from(current < prior));
                     }
-                    metrics
-                        .terminal
-                        .feed
-                        .record(super::metrics::micros(started.elapsed()));
+                    let finished = std::time::Instant::now();
+                    metrics.terminal.feed.record(super::metrics::micros(
+                        finished.saturating_duration_since(started),
+                    ));
                     metrics.terminal.bytes = metrics.terminal.bytes.saturating_add(count as u64);
+                    metrics.terminal.scrolled = metrics.terminal.scrolled.saturating_add(scrolled);
+                    metrics.terminal.clears = metrics.terminal.clears.saturating_add(clears);
+                    self.record(finished, count as u64, [scrolled, clears, rewinds]);
                     let total = self.bytes.saturating_add(count as u64);
                     if matches!(self.process, Some(crate::keeper::Runner::Kept(_))) {
                         let bound = crate::keeper::REPLAY as u64;
@@ -267,6 +281,18 @@ impl Pane {
             }
         }
         Ok(())
+    }
+
+    fn record(&mut self, now: std::time::Instant, bytes: u64, counts: [u64; 3]) {
+        let cursor = self.engine.position().y;
+        let Some(burst) = &mut self.burst else {
+            return;
+        };
+        if burst.active(now) {
+            burst.absorb(now, (bytes, cursor), counts);
+        } else {
+            self.burst = None;
+        }
     }
 
     fn cancel(&mut self, completed: &mut Vec<Completion>) {

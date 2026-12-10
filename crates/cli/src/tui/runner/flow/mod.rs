@@ -135,6 +135,8 @@ impl Runner {
         if size == self.size {
             return;
         }
+        self.counts[0] = self.counts[0].saturating_add(1);
+        self.active();
         self.resized = Some(Resize::change(
             Instant::now(),
             self.size.0 == size.0,

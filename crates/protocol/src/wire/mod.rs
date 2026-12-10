@@ -18,7 +18,7 @@ pub use patch::{Patch, Span};
 pub use screen::Screen;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-pub use telemetry::{Engine, Histogram, Ipc, Loop, Pty, Telemetry};
+pub use telemetry::{Engine, Histogram, Ipc, Loop, Pty, Telemetry, Transition};
 pub use upgrade::{Diagnostics, Lifecycle, Policy, SCHEMA, Upgrade, Witness};
 use workspace::Id;
 

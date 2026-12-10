@@ -75,10 +75,13 @@ impl Host {
                 entry.insert(Pane::new(extent, self.history)?);
             }
             let pane = self.panes.get_mut(&id).unwrap();
-            if pane.engine.extent() == extent {
+            let old = pane.engine.extent();
+            if old == extent {
                 continue;
             }
+            let before = (old, pane.engine.position().y, pane.engine.modes().alternate);
             pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
+            let after = (extent, pane.engine.position().y);
             pane.reset();
             if let Some(process) = &mut pane.process
                 && let Err(error) =
@@ -88,6 +91,7 @@ impl Host {
                 pane.reported = false;
                 result = Some(error);
             }
+            self.resized(id, before, after);
         }
         Ok(result)
     }

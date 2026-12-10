@@ -3,6 +3,10 @@ use terminal::Point;
 use workspace::{Placement, Sizing};
 
 impl App {
+    pub fn projecting(&self) -> bool {
+        self.projection().is_some()
+    }
+
     pub(crate) fn projection(&self) -> Option<Placement> {
         let session = self.session()?;
         let geometry = self.geometry();
