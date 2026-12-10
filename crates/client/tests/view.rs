@@ -116,3 +116,115 @@ fn patching() {
     app.accept(Message::Screen { pane, state: fresh }).unwrap();
     assert!(app.missing().is_empty());
 }
+
+#[test]
+fn hidden() {
+    let actor = Id::new(100).unwrap();
+    let mut world = World::default();
+    let geometry = Geometry::new(8, 3).unwrap();
+    let created = world.create(geometry).unwrap();
+    world
+        .apply(
+            actor,
+            Operation::Join {
+                session: created.session,
+                viewport: geometry,
+            },
+        )
+        .unwrap();
+    world
+        .apply(
+            actor,
+            Operation::Acquire {
+                session: created.session,
+                fixed: None,
+            },
+        )
+        .unwrap();
+    world
+        .apply(actor, Operation::Window(created.session))
+        .unwrap();
+    let panes: Vec<Id> = world
+        .session(created.session)
+        .unwrap()
+        .windows()
+        .map(|window| window.focus())
+        .collect();
+    let (visible, obscured) = (panes[0], panes[1]);
+    world.apply(actor, Operation::Focus(visible)).unwrap();
+    let mut app = App::new(actor, created.session, Extent::new(8, 3).unwrap());
+    app.catalog(world.snapshot()).unwrap();
+    assert_eq!(app.missing(), vec![visible]);
+
+    let mut first = Engine::new(Extent::new(8, 3).unwrap(), 20).unwrap();
+    first.feed(b"front").unwrap();
+    let prior = first.revision();
+    app.accept(Message::Screen {
+        pane: visible,
+        state: Screen::from(&first.snapshot()),
+    })
+    .unwrap();
+    assert!(app.missing().is_empty());
+    assert!(app.dirty());
+    app.clean();
+
+    let mut second = Engine::new(Extent::new(8, 3).unwrap(), 20).unwrap();
+    second.feed(b"back").unwrap();
+    let base = second.revision();
+    app.accept(Message::Screen {
+        pane: obscured,
+        state: Screen::from(&second.snapshot()),
+    })
+    .unwrap();
+    assert!(app.screen(obscured).is_some());
+    assert!(!app.dirty());
+
+    second.feed(b"!").unwrap();
+    let snap = second.snapshot();
+    app.accept(Message::Patch {
+        pane: obscured,
+        state: Patch {
+            bytes: 5,
+            unsupported: 0,
+            bells: 0,
+            base,
+            revision: snap.revision(),
+            extent: snap.extent(),
+            cursor: snap.cursor(),
+            modes: snap.modes(),
+            wrapped: vec![false; 3],
+            rows: vec![Span {
+                row: 0,
+                start: 4,
+                cells: vec![snap.cell(Point { x: 4, y: 0 }).unwrap()],
+            }],
+        },
+    })
+    .unwrap();
+    assert_eq!(app.screen(obscured).unwrap().cells[4].text, "!");
+    assert!(!app.dirty());
+
+    first.feed(b"!").unwrap();
+    let snap = first.snapshot();
+    app.accept(Message::Patch {
+        pane: visible,
+        state: Patch {
+            bytes: 6,
+            unsupported: 0,
+            bells: 0,
+            base: prior,
+            revision: snap.revision(),
+            extent: snap.extent(),
+            cursor: snap.cursor(),
+            modes: snap.modes(),
+            wrapped: vec![false; 3],
+            rows: vec![Span {
+                row: 0,
+                start: 5,
+                cells: vec![snap.cell(Point { x: 5, y: 0 }).unwrap()],
+            }],
+        },
+    })
+    .unwrap();
+    assert!(app.dirty());
+}

@@ -31,6 +31,28 @@ impl Host {
             || window.is_some_and(|id| client.watches.contains(Target::Window(id)))
     }
 
+    fn viewing(&self, actor: Id, pane: Id) -> bool {
+        let Some(client) = self.clients.get(&actor) else {
+            return false;
+        };
+        let Ok((session, Some(window))) = self.world.location(Target::Pane(pane)) else {
+            return false;
+        };
+        if self.world.watch(actor, Target::Pane(pane)).is_err() {
+            return false;
+        }
+        if client.watches.contains(Target::Pane(pane))
+            || client.watches.contains(Target::Window(window))
+        {
+            return true;
+        }
+        let selected = self
+            .world
+            .session(session)
+            .is_some_and(|item| item.selected() == Some(window));
+        selected && client.watches.contains(Target::Session(session))
+    }
+
     pub(super) fn publish(&mut self) -> Result<(), Failure> {
         self.publishing = false;
         for client in self.clients.values_mut() {
@@ -52,9 +74,6 @@ impl Host {
             }
             let shown = self.presentation(actor)?;
             if shown {
-                if let Some(client) = self.clients.get_mut(&actor) {
-                    client.catalogue = !client.catalogue;
-                }
                 self.telemetry.terminal.published =
                     self.telemetry.terminal.published.saturating_add(1);
                 budget -= 1;
@@ -74,11 +93,14 @@ impl Host {
         if self.past(actor)? {
             return Ok(true);
         }
-        let preferred = self.clients[&actor].catalogue;
+        let client = &self.clients[&actor];
+        let urgent = client.catalog == u64::MAX || client.catalog < self.layout;
+        let preferred = urgent || client.catalogue;
         for catalog in [preferred, !preferred] {
             let shown = if catalog {
                 self.catalog(actor)?
             } else {
+                self.observe(actor)?;
                 self.view(actor)?
             };
             if shown {
@@ -86,6 +108,32 @@ impl Host {
             }
         }
         Ok(false)
+    }
+
+    fn observe(&mut self, actor: Id) -> Result<(), Failure> {
+        let Some(client) = self.clients.get(&actor) else {
+            return Ok(());
+        };
+        if client.room().is_err() {
+            return Ok(());
+        }
+        let mut pending = Vec::new();
+        for (id, pane) in &self.panes {
+            if !self.watching(actor, *id) || self.viewing(actor, *id) {
+                continue;
+            }
+            let message = pane.observation(*id);
+            if client.observed.get(id) != Some(&message) {
+                pending.push(message);
+            }
+        }
+        for message in pending {
+            if self.clients.get(&actor).is_none_or(|c| c.room().is_err()) {
+                break;
+            }
+            self.deliver(actor, message)?;
+        }
+        Ok(())
     }
 
     fn catalog(&mut self, actor: Id) -> Result<bool, Failure> {
@@ -97,12 +145,17 @@ impl Host {
         let client = self.clients.get_mut(&actor).unwrap();
         if client.present(message)? {
             client.catalog = self.world.revision();
+            client.catalogue = false;
+            self.observe(actor)?;
             return Ok(true);
         }
         Ok(false)
     }
 
     fn view(&mut self, actor: Id) -> Result<bool, Failure> {
+        if !self.clients.contains_key(&actor) {
+            return Ok(false);
+        }
         let missing: Vec<_> = self.clients[&actor]
             .wanted
             .keys()
@@ -128,7 +181,7 @@ impl Host {
             .iter()
             .filter(|(id, pane)| {
                 client.wanted.contains_key(id)
-                    || (self.watching(actor, **id) && pane.dirty(client.seen.get(id)))
+                    || (self.viewing(actor, **id) && pane.dirty(client.seen.get(id)))
             })
             .map(|(id, _)| *id)
             .collect();
@@ -136,8 +189,11 @@ impl Host {
         let Some(id) = candidates.first().copied() else {
             return Ok(false);
         };
-        let inspect = client.wanted.contains_key(&id);
-        let seen = (!inspect).then(|| client.seen.get(&id).copied()).flatten();
+        self.align(id)?;
+        let inspect = self.clients[&actor].wanted.contains_key(&id);
+        let seen = (!inspect)
+            .then(|| self.clients[&actor].seen.get(&id).copied())
+            .flatten();
         let pane = self.panes.get_mut(&id).unwrap();
         let (revision, frame) = if !inspect && pane.holding() {
             pane.staged(id, &mut self.telemetry)?
@@ -151,6 +207,7 @@ impl Host {
         self.telemetry.ipc.peak = self.telemetry.ipc.peak.max(client.queued() as u64);
         client.cursor = Some(id);
         client.seen.insert(id, revision);
+        client.catalogue = true;
         let request = client.wanted.remove(&id);
         if !inspect {
             self.framed(id);

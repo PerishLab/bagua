@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 pub(in crate::tui::runner) const FRAME: Duration = Duration::from_millis(16);
 pub(in crate::tui::runner) const SETTLE: Duration = Duration::from_millis(40);
-pub(in crate::tui::runner) const VERTICAL: Duration = Duration::from_millis(180);
+pub(in crate::tui::runner) const VERTICAL: Duration = Duration::from_millis(55);
 
 pub(in crate::tui::runner) fn settle(vertical: bool) -> Duration {
     if vertical { VERTICAL } else { SETTLE }
@@ -99,6 +99,8 @@ mod tests {
 
     #[test]
     fn vertical() {
+        assert_eq!(settle(true), Duration::from_millis(55));
+        assert_eq!(settle(false), Duration::from_millis(40));
         let start = Instant::now();
         let time = |millis| start + Duration::from_millis(millis);
         let mut paint = Presentation::new(start);

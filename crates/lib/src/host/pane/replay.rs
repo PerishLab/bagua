@@ -11,7 +11,7 @@ use terminal::Revision;
 use workspace::Id;
 
 const WINDOW: Duration = Duration::from_millis(500);
-const QUIET: Duration = Duration::from_millis(75);
+const QUIET: Duration = Duration::from_millis(45);
 const LIMIT: Duration = Duration::from_millis(900);
 
 #[derive(Clone, Copy)]

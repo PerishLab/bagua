@@ -27,6 +27,7 @@ impl Host {
         if self.clients[&actor].history.is_some() {
             return Err(Failure::Pending);
         }
+        self.align(pane)?;
         self.check(pane, &read)?;
         let opening = read.scope.is_none();
         self.clients.get_mut(&actor).unwrap().history = Some((request, pane, read));
@@ -88,7 +89,10 @@ impl Host {
             .world
             .watch(actor, Target::Pane(pane))
             .map_err(Failure::from)
-            .and_then(|_| self.page(pane, &read));
+            .and_then(|_| {
+                self.align(pane)?;
+                self.page(pane, &read)
+            });
         self.telemetry
             .terminal
             .history
