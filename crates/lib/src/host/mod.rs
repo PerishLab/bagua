@@ -41,6 +41,7 @@ pub struct Host {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     mounts: mount::Mounts,
     world: World,
+    layout: u64,
     foreground: BTreeMap<Id, foreground::Pending>,
     launches: BTreeMap<Id, action::launch::Launch>,
     telemetry: protocol::wire::Telemetry,
@@ -120,6 +121,7 @@ impl Host {
     pub fn restore(&mut self, manifest: &workspace::Manifest, now: u64) -> Result<(), Failure> {
         let (world, leaves) = manifest.restore(now)?;
         self.world = world;
+        self.layout = self.world.revision();
         self.saved.clear();
         let places: Vec<_> = self
             .world
@@ -145,6 +147,7 @@ impl Host {
             }
             self.panes.insert(place.pane, pane);
         }
+        let _ = self.geometry()?;
         Ok(())
     }
 
@@ -159,6 +162,9 @@ impl Host {
         if let Ok(client) =
             crate::keeper::Client::attach(std::path::Path::new(&kept.path), kept.instance, timeout)
         {
+            if client.status().exit.is_none() {
+                pane.aligned = false;
+            }
             pane.process = Some(crate::keeper::Runner::Kept(client));
             self.world.observe(id, workspace::State::Running)?;
         }

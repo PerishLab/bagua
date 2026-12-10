@@ -24,7 +24,11 @@ impl Host {
         );
         let status = reply.result?;
         validate(&world, &self.panes)?;
+        let changed = shape(&self.world) != shape(&world);
         self.world = world;
+        if changed {
+            self.layout = self.world.revision();
+        }
         let retired = match &status {
             Status::Accepted(protocol::Intent::Retire(change)) => change.retired.clone(),
             _ => Vec::new(),
@@ -59,32 +63,52 @@ impl Host {
         .unwrap())
     }
 
-    fn geometry(&mut self) -> Result<Option<Fault>, Failure> {
-        let ids: Vec<_> = self
-            .world
+    fn live(&self) -> Vec<Id> {
+        self.world
             .snapshot()
             .sessions()
             .flat_map(|s| s.windows())
             .flat_map(|w| w.panes())
             .map(|p| p.id())
-            .collect();
-        let mut result = None;
-        for id in ids {
-            let extent = self.extent(id)?;
-            if let std::collections::btree_map::Entry::Vacant(entry) = self.panes.entry(id) {
-                entry.insert(Pane::new(extent, self.history)?);
+            .collect()
+    }
+
+    pub(super) fn exposed(&self, id: Id) -> bool {
+        let Ok((session, Some(window))) = self.world.location(Target::Pane(id)) else {
+            return false;
+        };
+        if self
+            .world
+            .session(session)
+            .is_some_and(|item| item.selected() == Some(window))
+        {
+            return true;
+        }
+        self.clients.iter().any(|(actor, client)| {
+            if client.wanted.contains_key(&id) {
+                return true;
             }
-            let pane = self.panes.get_mut(&id).unwrap();
-            let old = pane.engine.extent();
-            if old == extent {
-                continue;
+            if self.world.watch(*actor, Target::Pane(id)).is_err() {
+                return false;
             }
-            let before = (old, pane.engine.position().y, pane.engine.modes().alternate);
-            pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
-            pane.tracked = pane.engine.revision();
-            let after = (extent, pane.engine.position().y);
-            pane.reset();
-            pane.staged = Some(pane.engine.snapshot());
+            client.watches.contains(Target::Pane(id))
+                || client.watches.contains(Target::Window(window))
+        })
+    }
+
+    pub(super) fn align(&mut self, id: Id) -> Result<Option<Fault>, Failure> {
+        let extent = self.extent(id)?;
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.panes.entry(id) {
+            entry.insert(Pane::new(extent, self.history)?);
+        }
+        let pane = self.panes.get_mut(&id).unwrap();
+        let old = pane.engine.extent();
+        if old == extent && pane.aligned {
+            return Ok(None);
+        }
+        pane.aligned = true;
+        if old == extent {
+            let mut result = None;
             if let Some(process) = &mut pane.process
                 && let Err(error) =
                     process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())
@@ -93,7 +117,41 @@ impl Host {
                 pane.reported = false;
                 result = Some(error);
             }
-            self.resized(id, before, after);
+            return Ok(result);
+        }
+        let before = (old, pane.engine.position().y, pane.engine.modes().alternate);
+        pane.engine.resize(extent).map_err(|_| Failure::Payload)?;
+        pane.tracked = pane.engine.revision();
+        let after = (extent, pane.engine.position().y);
+        pane.reset();
+        pane.staged = Some(pane.engine.snapshot());
+        let mut result = None;
+        if let Some(process) = &mut pane.process
+            && let Err(error) =
+                process.resize(pty::Size::new(extent.width(), extent.height()).unwrap())
+        {
+            pane.fault = Some(error.clone());
+            pane.reported = false;
+            result = Some(error);
+        }
+        self.resized(id, before, after);
+        Ok(result)
+    }
+
+    pub(super) fn geometry(&mut self) -> Result<Option<Fault>, Failure> {
+        let mut result = None;
+        for id in self.live() {
+            if !self.panes.contains_key(&id) {
+                let extent = self.extent(id)?;
+                self.panes.insert(id, Pane::new(extent, self.history)?);
+                continue;
+            }
+            if !self.exposed(id) {
+                continue;
+            }
+            if let Some(error) = self.align(id)? {
+                result = Some(error);
+            }
         }
         Ok(result)
     }
@@ -153,6 +211,7 @@ impl Host {
             }
         }
         if !ids.is_empty() {
+            self.layout = self.world.revision();
             self.geometry()?;
         }
         Ok(())
@@ -192,6 +251,28 @@ impl Host {
     }
 }
 
+type Shape = (Vec<(Id, Option<Id>)>, Vec<(Id, workspace::Geometry)>);
+
+fn shape(world: &workspace::World) -> Shape {
+    let snapshot = world.snapshot();
+    let sessions = snapshot
+        .sessions()
+        .map(|session| (session.id(), session.selected()))
+        .collect();
+    let panes = snapshot
+        .sessions()
+        .flat_map(|session| {
+            let canvas = session.canvas();
+            session
+                .windows()
+                .filter_map(move |window| window.placements(canvas).ok())
+                .flatten()
+        })
+        .map(|item| (item.pane, item.rect.geometry))
+        .collect();
+    (sessions, panes)
+}
+
 fn validate(
     world: &workspace::World,
     retained: &std::collections::BTreeMap<Id, Pane>,
@@ -208,7 +289,9 @@ fn validate(
             count += window.panes().count();
             for placement in window.placements(session.canvas())? {
                 let size = placement.rect.geometry;
-                cells += usize::from(size.columns()) * usize::from(size.rows());
+                let target = usize::from(size.columns()) * usize::from(size.rows());
+                let current = retained.get(&placement.pane).map_or(0, area);
+                cells += target.max(current);
             }
         }
     }
@@ -225,9 +308,17 @@ fn validate(
     Ok(())
 }
 
+fn area(pane: &Pane) -> usize {
+    let extent = pane.engine.extent();
+    usize::from(extent.width()) * usize::from(extent.height())
+}
+
 pub(crate) fn fault(error: pty::Failure) -> Fault {
     Fault {
         code: error.code().into(),
         message: error.to_string().chars().take(512).collect(),
     }
 }
+
+#[cfg(test)]
+mod tests;

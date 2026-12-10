@@ -42,7 +42,7 @@ impl Client {
             observed: BTreeMap::new(),
             cursor: None,
             catalog: 0,
-            catalogue: false,
+            catalogue: true,
             history: None,
             queue: VecDeque::new(),
             bytes: 0,

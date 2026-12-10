@@ -21,10 +21,14 @@ impl Host {
         let (id, input) = data;
         self.world.input(actor, id)?;
         input.check()?;
-        let pane = self.panes.get_mut(&id).ok_or(Failure::Target)?;
-        if pane.eof || pane.retiring || pane.process.is_none() {
-            return Err(Failure::Native);
+        {
+            let pane = self.panes.get(&id).ok_or(Failure::Target)?;
+            if pane.eof || pane.retiring || pane.process.is_none() {
+                return Err(Failure::Native);
+            }
         }
+        self.align(id)?;
+        let pane = self.panes.get_mut(&id).ok_or(Failure::Target)?;
         let bytes = pane
             .engine
             .encode(input.borrow())

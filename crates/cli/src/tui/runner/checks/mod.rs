@@ -114,6 +114,7 @@ fn resize() {
 
 #[test]
 fn ime() {
+    assert_eq!(flow::refresh::VERTICAL, Duration::from_millis(55));
     let (mut runner, mut wire, mut world) = setup();
     runner.event(Event::Resize(80, 18)).unwrap();
     runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::SETTLE;

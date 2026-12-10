@@ -2,7 +2,9 @@ pub(super) mod launch;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) mod mount;
 mod shell;
-use super::{Host, pane::Pane};
+#[cfg(test)]
+mod tests;
+use super::Host;
 use protocol::{
     Command, Failure, Outcome, Reply, Request, Status,
     wire::{Fault, Message, Program},
@@ -79,9 +81,7 @@ impl Host {
         let (session, window) = location;
         let (id, program) = data;
         let extent = self.extent(id)?;
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.panes.entry(id) {
-            entry.insert(Pane::new(extent, self.history)?);
-        }
+        self.align(id)?;
         self.reply(actor, request, Ok(Status::Admitted))?;
         let size = pty::Size::new(extent.width(), extent.height()).unwrap();
         let cwd = if program.cwd.is_empty() {
@@ -214,14 +214,19 @@ impl Host {
 
     fn inspect(&mut self, actor: Id, request: u64, pane: Id) -> Result<(), Failure> {
         self.world.watch(actor, Target::Pane(pane))?;
-        let client = self.clients.get_mut(&actor).unwrap();
+        let client = self.clients.get(&actor).unwrap();
         if client.wanted.contains_key(&pane) {
             return Err(Failure::Pending);
         }
         if client.wanted.len() >= super::PANES {
             return Err(Failure::Capacity);
         }
-        client.wanted.insert(pane, request);
+        self.align(pane)?;
+        self.clients
+            .get_mut(&actor)
+            .unwrap()
+            .wanted
+            .insert(pane, request);
         self.reply(actor, request, Ok(Status::Admitted))
     }
 
@@ -232,6 +237,28 @@ impl Host {
         client.seen.clear();
         client.observed.clear();
         client.catalog = u64::MAX;
+        client.catalogue = true;
+        match target {
+            Target::Pane(id) => {
+                self.align(id)?;
+            }
+            Target::Window(window) => {
+                let (session, _) = self.world.location(Target::Window(window))?;
+                let ids: Vec<_> = self
+                    .world
+                    .session(session)
+                    .into_iter()
+                    .flat_map(|s| s.windows())
+                    .filter(|w| w.id() == window)
+                    .flat_map(|w| w.panes())
+                    .map(|p| p.id())
+                    .collect();
+                for id in ids {
+                    self.align(id)?;
+                }
+            }
+            Target::Session(_) => {}
+        }
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(
             actor,

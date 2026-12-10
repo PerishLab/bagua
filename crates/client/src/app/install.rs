@@ -50,11 +50,21 @@ impl App {
     pub fn missing(&self) -> Vec<Id> {
         self.session()
             .into_iter()
-            .flat_map(|s| s.windows())
+            .flat_map(|s| s.windows().filter(move |w| Some(w.id()) == s.selected()))
             .flat_map(|w| w.panes())
             .map(|pane| pane.id())
             .filter(|id| self.admitted(*id).is_none())
             .collect()
+    }
+
+    fn shown(&self, pane: Id) -> bool {
+        self.session()
+            .and_then(|session| {
+                session
+                    .windows()
+                    .find(|window| Some(window.id()) == session.selected())
+            })
+            .is_some_and(|window| window.panes().any(|item| item.id() == pane))
     }
 
     fn expected(&self, pane: Id) -> Result<Option<Geometry>, Failure> {
@@ -82,6 +92,7 @@ impl App {
         if (size.columns(), size.rows()) != (screen.extent.width(), screen.extent.height()) {
             return Ok(());
         }
+        let visible = self.shown(pane);
         let view = self.screens.entry(pane).or_insert_with(|| View {
             replica: Replica::new(Target::Pane(pane)),
             current: false,
@@ -98,7 +109,9 @@ impl App {
             |_, ()| Err(Failure::Baseline),
         )?;
         view.current = true;
-        self.dirty = true;
+        if visible {
+            self.dirty = true;
+        }
         Ok(())
     }
 
@@ -110,6 +123,7 @@ impl App {
         if (size.columns(), size.rows()) != (state.extent.width(), state.extent.height()) {
             return Ok(());
         }
+        let visible = self.shown(pane);
         let Some(view) = self.screens.get_mut(&pane) else {
             return Ok(());
         };
@@ -144,7 +158,9 @@ impl App {
             },
         )?;
         view.current = true;
-        self.dirty = true;
+        if visible {
+            self.dirty = true;
+        }
         Ok(())
     }
 }

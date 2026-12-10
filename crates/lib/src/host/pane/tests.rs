@@ -160,6 +160,7 @@ fn replay() {
     harness.feed(b"\x1b[2J\x1b[3Jfirst\r\n", now);
     assert!(harness.holding());
     let first = harness.host.deadline().unwrap();
+    assert_eq!(first, now + Duration::from_millis(45));
     assert_eq!(Some(first), harness.host.panes[&pane].release());
     assert_eq!(frames(&harness.pump(&[actor])[0]), 0);
     assert_eq!(harness.host.telemetry().terminal.coalesced, 1);
@@ -211,8 +212,8 @@ fn ceiling() {
     let limit = harness.host.panes[&pane].replay.unwrap().limit;
     assert_eq!(limit, start + Duration::from_millis(900));
 
-    for step in 1..=17 {
-        harness.feed(b"chunk\r\n", start + Duration::from_millis(step * 50));
+    for step in 1..=22 {
+        harness.feed(b"chunk\r\n", start + Duration::from_millis(step * 40));
     }
     assert_eq!(harness.host.panes[&pane].replay.unwrap().until, limit);
     assert!(harness.host.deadline().is_some());

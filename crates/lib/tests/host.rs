@@ -171,3 +171,73 @@ fn burst() {
         _ => false,
     }));
 }
+
+#[test]
+fn deferred() {
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let gate = dir.path().join("gate");
+    let held = dir.path().join("held");
+    let done = dir.path().join("done");
+    let script = format!(
+        "[IO.File]::WriteAllText('{}', ([Console]::WindowWidth.ToString() + 'x' + [Console]::WindowHeight)); \
+         while (-not (Test-Path '{}')) {{ Start-Sleep -Milliseconds 10 }}; \
+         [IO.File]::WriteAllText('{}', ([Console]::WindowWidth.ToString() + 'x' + [Console]::WindowHeight)); \
+         [void][Console]::ReadLine(); \
+         [IO.File]::WriteAllText('{}', ([Console]::WindowWidth.ToString() + 'x' + [Console]::WindowHeight))",
+        ready.display(),
+        gate.display(),
+        held.display(),
+        done.display(),
+    );
+    let mut driver = Driver::new();
+    driver.create();
+    driver
+        .call(Command::Workspace(Operation::Window(id(1))))
+        .unwrap();
+    let hidden = driver
+        .host
+        .world()
+        .session(id(1))
+        .unwrap()
+        .windows()
+        .nth(1)
+        .unwrap()
+        .focus();
+    driver
+        .call(Command::Subscribe {
+            target: Target::Session(id(1)),
+            after: None,
+        })
+        .unwrap();
+    driver
+        .call(Command::Start {
+            pane: hidden,
+            program: support::program(&script),
+        })
+        .unwrap();
+    driver.until(|_| ready.exists());
+    assert_eq!(std::fs::read_to_string(&ready).unwrap(), "80x24");
+
+    driver
+        .call(Command::Workspace(Operation::Focus(id(3))))
+        .unwrap();
+    driver
+        .call(Command::Workspace(Operation::Resize {
+            session: id(1),
+            geometry: workspace::Geometry::new(80, 12).unwrap(),
+        }))
+        .unwrap();
+    std::fs::write(&gate, b"1").unwrap();
+    driver.until(|_| held.exists());
+    assert_eq!(std::fs::read_to_string(&held).unwrap(), "80x24");
+
+    driver
+        .call(Command::Send {
+            pane: hidden,
+            input: Input::Key(terminal::Key::Enter),
+        })
+        .unwrap();
+    driver.until(|_| done.exists());
+    assert_eq!(std::fs::read_to_string(&done).unwrap(), "80x12");
+}

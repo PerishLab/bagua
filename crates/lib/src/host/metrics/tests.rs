@@ -72,11 +72,12 @@ fn transitions() {
         .absorb(started + Duration::from_millis(12), (512, 5), [9, 1, 2]);
     host.tracker
         .sync(host.panes[&pane].burst.as_ref().unwrap().record);
-    host.tick().unwrap();
-    host.tick().unwrap();
-    while let Some(bytes) = host.output(actor) {
-        let count = bytes.len();
-        host.consume(actor, count);
+    for _ in 0..2 {
+        host.tick().unwrap();
+        while let Some(bytes) = host.output(actor) {
+            let count = bytes.len();
+            host.consume(actor, count);
+        }
     }
 
     host.submit(
