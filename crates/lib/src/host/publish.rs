@@ -138,11 +138,12 @@ impl Host {
         };
         let inspect = client.wanted.contains_key(&id);
         let seen = (!inspect).then(|| client.seen.get(&id).copied()).flatten();
-        let (revision, frame) =
-            self.panes
-                .get_mut(&id)
-                .unwrap()
-                .frame(id, seen, &mut self.telemetry)?;
+        let pane = self.panes.get_mut(&id).unwrap();
+        let (revision, frame) = if !inspect && pane.holding() {
+            pane.staged(id, &mut self.telemetry)?
+        } else {
+            pane.frame(id, seen, &mut self.telemetry)?
+        };
         let client = self.clients.get_mut(&actor).unwrap();
         if !client.raw(frame) {
             return Ok(false);

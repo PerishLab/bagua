@@ -1,3 +1,7 @@
+mod replay;
+#[cfg(test)]
+mod tests;
+
 use protocol::{
     Failure,
     wire::{self, Fault, Message, Patch, Screen, Span},
@@ -58,19 +62,25 @@ pub(super) struct Pane {
     pub bells: u64,
     pub held: Option<Instant>,
     pub released: bool,
+    pub replay: Option<replay::Replay>,
+    pub synced: bool,
+    pub tracked: Revision,
     pub retiring: bool,
     pub reported: bool,
     pub baseline: Option<Baseline>,
     pub cached: Option<Cached>,
+    pub staged: Option<Snapshot>,
     pub resized: Option<Instant>,
     pub burst: Option<super::metrics::Burst>,
 }
 
 impl Pane {
     pub fn new(extent: Extent, history: crate::config::History) -> Result<Self, Failure> {
+        let engine =
+            Engine::bounded(extent, history.lines, history.bytes).map_err(|_| Failure::Payload)?;
+        let tracked = engine.revision();
         Ok(Self {
-            engine: Engine::bounded(extent, history.lines, history.bytes)
-                .map_err(|_| Failure::Payload)?,
+            engine,
             process: None,
             input: VecDeque::new(),
             replies: VecDeque::new(),
@@ -84,10 +94,14 @@ impl Pane {
             bells: 0,
             held: None,
             released: false,
+            replay: None,
+            synced: false,
+            tracked,
             retiring: false,
             reported: false,
             baseline: None,
             cached: None,
+            staged: None,
             resized: None,
             burst: None,
         })
@@ -157,6 +171,9 @@ impl Pane {
         seen: Option<Revision>,
         telemetry: &mut wire::Telemetry,
     ) -> Result<(Revision, Arc<[u8]>), Failure> {
+        if !self.holding() {
+            self.staged = None;
+        }
         self.prepare(id, telemetry)?;
         let revision = self.engine.revision();
         if let Some(patch) = self.cached.as_ref().and_then(|item| item.matching(seen)) {
@@ -186,7 +203,7 @@ impl Pane {
         Ok((revision, encoded))
     }
 
-    fn screen(&self, snapshot: &Snapshot) -> Screen {
+    pub(super) fn screen(&self, snapshot: &Snapshot) -> Screen {
         let mut state = Screen::from(snapshot);
         state.bytes = self.bytes;
         state.unsupported = self.unsupported;
@@ -245,18 +262,6 @@ impl Pane {
 
     pub fn receiving(&self) -> bool {
         !self.eof && !self.retiring && self.replies.len() <= 65_536
-    }
-
-    pub fn release(&self) -> Option<Instant> {
-        self.held.filter(|_| !self.released)
-    }
-
-    pub fn holding(&self) -> bool {
-        self.engine.synchronized() && self.held.is_none_or(|at| Instant::now() < at)
-    }
-
-    pub fn dirty(&self, seen: Option<&Revision>) -> bool {
-        !self.holding() && seen != Some(&self.engine.revision())
     }
 
     pub fn facts(&self) -> [bool; 5] {

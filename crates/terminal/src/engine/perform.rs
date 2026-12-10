@@ -175,6 +175,7 @@ impl Performer<'_> {
         self.core.visible = true;
         self.core.recent = None;
         self.core.events.history.clear();
+        self.core.events.clear(true);
         self.core.events.reset();
         self.epochs += 1;
     }

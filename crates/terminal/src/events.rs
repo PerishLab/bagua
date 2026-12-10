@@ -7,6 +7,8 @@ pub struct Report {
     pub bells: u64,
     pub scrolled: u64,
     pub clears: u64,
+    pub primary: u64,
+    pub synchronized: bool,
     pub replies: Vec<u8>,
 }
 
@@ -30,10 +32,12 @@ pub(crate) struct Events {
     pub keyboard: crate::keyboard::Keyboard,
     pub synchronized: bool,
     pub held: usize,
+    synced: bool,
     unsupported: u64,
     bells: u64,
     scrolled: u64,
     clears: u64,
+    primary: u64,
     replies: Vec<u8>,
 }
 
@@ -61,18 +65,21 @@ impl Events {
         self.scrolled = self.scrolled.saturating_add(lines);
     }
 
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self, primary: bool) {
         self.clears = self.clears.saturating_add(1);
+        self.primary = self.primary.saturating_add(u64::from(primary));
     }
 
     pub fn reset(&mut self) {
         self.keyboard = Default::default();
+        self.synced |= self.synchronized;
         self.synchronized = false;
         self.held = 0;
     }
 
     pub fn synchronize(&mut self, active: bool) {
         self.synchronized = active;
+        self.synced = true;
         self.held = 0;
     }
 
@@ -103,6 +110,8 @@ impl Events {
             bells: std::mem::take(&mut self.bells),
             scrolled: std::mem::take(&mut self.scrolled),
             clears: std::mem::take(&mut self.clears),
+            primary: std::mem::take(&mut self.primary),
+            synchronized: self.synchronized || std::mem::take(&mut self.synced),
             replies: std::mem::take(&mut self.replies),
         }
     }
@@ -150,16 +159,53 @@ mod tests {
         let cleared = engine.feed(b"\x1b[2J\x1b[3J").unwrap();
         assert_eq!(cleared.scrolled, 0);
         assert_eq!(cleared.clears, 2);
+        assert_eq!(cleared.primary, 2);
 
         let alternate = engine
             .feed(b"\x1b[?1049h1\r\n2\r\n3\r\n4\x1b[2J\x1b[3J")
             .unwrap();
         assert_eq!(alternate.scrolled, 0);
         assert_eq!(alternate.clears, 1);
+        assert_eq!(alternate.primary, 0);
 
         let region = engine
             .feed(b"\x1b[?1049l\x1b[2;3r\x1b[3;1Hx\r\ny\r\nz")
             .unwrap();
         assert_eq!(region.scrolled, 0);
+        assert!(!region.synchronized);
+
+        let brief = engine.feed(b"\x1b[?1049h\x1b[2J\x1b[?1049l").unwrap();
+        assert_eq!(brief.clears, 1);
+        assert_eq!(brief.primary, 0);
+        assert!(!engine.modes().alternate);
+
+        let reset = engine.feed(b"\x1bc").unwrap();
+        assert_eq!(reset.clears, 1);
+        assert_eq!(reset.primary, 1);
+        assert!(!reset.synchronized);
+
+        let unsynced = engine.feed(b"\x1b[2J\x1b[3J").unwrap();
+        assert_eq!(unsynced.clears, 2);
+        assert!(!unsynced.synchronized);
+
+        let framed = engine.feed(b"\x1b[?2026h\x1b[2Jhi\x1b[?2026l").unwrap();
+        assert_eq!(framed.clears, 1);
+        assert!(framed.synchronized);
+        assert!(!engine.synchronized());
+
+        let after = engine.feed(b"\x1b[2J").unwrap();
+        assert_eq!(after.clears, 1);
+        assert!(!after.synchronized);
+
+        let open = engine.feed(b"\x1b[?2026hpart").unwrap();
+        assert!(open.synchronized);
+        assert!(engine.synchronized());
+        let middle = engine.feed(b"more").unwrap();
+        assert!(middle.synchronized);
+        let close = engine.feed(b"end\x1b[?2026l").unwrap();
+        assert!(close.synchronized);
+        assert!(!engine.synchronized());
+        let idle = engine.feed(b"plain").unwrap();
+        assert!(!idle.synchronized);
     }
 }
