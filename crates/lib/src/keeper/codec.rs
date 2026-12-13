@@ -72,7 +72,14 @@ impl Pipe {
         self.raw(keeper::OUTPUT, bytes)
     }
 
-    pub fn input(&mut self, bytes: &[u8], binary: bool) -> io::Result<()> {
+    pub fn input(&mut self, bytes: &[u8], binary: bool, receipt: bool) -> io::Result<()> {
+        if receipt {
+            return if binary {
+                self.raw(keeper::WRITE, bytes)
+            } else {
+                self.legacy(&keeper::Request::Write(bytes.to_vec()))
+            };
+        }
         if !binary {
             return self.legacy(&keeper::Request::Input(bytes.to_vec()));
         }
@@ -136,6 +143,12 @@ impl Pipe {
         self.outgoing.len() >= 4 * super::ring::CAPACITY
     }
 
+    pub fn close(&mut self) {
+        self.closed = true;
+        self.incoming.clear();
+        self.outgoing.clear();
+    }
+
     pub fn closed(&self) -> bool {
         self.closed
     }
@@ -153,7 +166,16 @@ impl Pipe {
 
     pub fn flush(&mut self) -> io::Result<bool> {
         #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-        self.inner.flush()?;
+        {
+            if let Err(error) = self.inner.flush() {
+                self.closed = true;
+                return Err(error);
+            }
+            if self.inner.broken() {
+                self.closed = true;
+                return Ok(false);
+            }
+        }
         while !self.outgoing.is_empty() {
             let slice = self.outgoing.as_slices().0;
             let limit = slice.len().min(65_536);

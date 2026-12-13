@@ -35,6 +35,7 @@ fn describing() {
             instance,
             pid: 17,
             exited: None,
+            receipt: false,
         };
         peer.write_all(&wire::encode(&hello, keeper::LIMIT).unwrap())
             .unwrap();

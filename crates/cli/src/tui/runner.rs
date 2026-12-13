@@ -136,7 +136,7 @@ impl Runner {
     ) -> Result<(), Error> {
         let result = self.drive(terminal, stop, signals);
         if result.is_ok() {
-            self.measure(terminal);
+            self.measure(terminal, true);
         }
         crate::observation::event::Scope(self.scope.as_ref()).closing(
             [
@@ -215,9 +215,7 @@ impl Runner {
             }
             self.copies(terminal);
             terminal.flush()?;
-            if self.activity.is_some_and(|at| Instant::now() >= at) {
-                self.measure(terminal);
-            }
+            self.measure(terminal, false);
             if self.leaving.is_some() && self.settled() {
                 break;
             }

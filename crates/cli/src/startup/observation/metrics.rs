@@ -80,29 +80,17 @@ fn aggregate(current: Telemetry, previous: Telemetry) -> Map<String, Value> {
     metric(&mut values, "host.handles", "gauge", current.host.handles);
     metric(&mut values, "ipc.highwater", "gauge", current.ipc.peak);
     let histograms = [
-        ("host.tick", current.host.tick, previous.host.tick),
-        ("host.rpc", current.host.rpc, previous.host.rpc),
-        ("host.probe", current.host.probe, previous.host.probe),
-        (
-            "terminal.feed",
-            current.terminal.feed,
-            previous.terminal.feed,
-        ),
-        (
-            "terminal.snapshot",
-            current.terminal.snapshot,
-            previous.terminal.snapshot,
-        ),
-        (
-            "terminal.history",
-            current.terminal.history,
-            previous.terminal.history,
-        ),
-        ("ipc.encode", current.ipc.encode, previous.ipc.encode),
-        ("ipc.frame", current.ipc.frame, previous.ipc.frame),
+        ("host.tick", current.host.tick),
+        ("host.rpc", current.host.rpc),
+        ("host.probe", current.host.probe),
+        ("terminal.feed", current.terminal.feed),
+        ("terminal.snapshot", current.terminal.snapshot),
+        ("terminal.history", current.terminal.history),
+        ("ipc.encode", current.ipc.encode),
+        ("ipc.frame", current.ipc.frame),
     ];
-    for (name, current, previous) in histograms {
-        quantiles(&mut values, name, current, previous);
+    for (name, window) in histograms {
+        quantiles(&mut values, name, window);
     }
     values
 }
@@ -115,6 +103,10 @@ pub(crate) fn client(
     let Some((engine, _)) = super::view() else {
         return;
     };
+    emit(engine, context, "client", tty(current, previous));
+}
+
+fn tty(current: client::tty::Metrics, previous: client::tty::Metrics) -> Map<String, Value> {
     let mut values = Map::new();
     let counters = [
         ("tty.frames", current.frames, previous.frames),
@@ -133,23 +125,15 @@ pub(crate) fn client(
             current.saturating_sub(previous),
         );
     }
-    quantiles(&mut values, "tty.flush", current.flush, previous.flush);
-    emit(engine, context, "client", values);
+    quantiles(&mut values, "tty.flush", current.flush);
+    values
 }
 
 fn metric(values: &mut Map<String, Value>, name: &str, kind: &'static str, value: u64) {
     values.insert(name.into(), json!({"kind": kind, "value": value}));
 }
 
-fn quantiles(values: &mut Map<String, Value>, name: &str, current: Histogram, previous: Histogram) {
-    let window = Histogram {
-        buckets: std::array::from_fn(|slot| {
-            current.buckets[slot].saturating_sub(previous.buckets[slot])
-        }),
-        samples: current.samples.saturating_sub(previous.samples),
-        total: current.total.saturating_sub(previous.total),
-        peak: current.peak,
-    };
+fn quantiles(values: &mut Map<String, Value>, name: &str, window: Histogram) {
     if window.samples > 0 {
         for (suffix, rank) in [("p50", 500), ("p95", 950), ("p99", 990)] {
             metric(
@@ -170,6 +154,27 @@ fn emit(engine: &Engine, context: &Context, source: &'static str, values: Map<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client() {
+        let mut cumulative = Histogram::default();
+        let mut baseline = Histogram::default();
+        cumulative.record(500_000);
+        let previous = client::tty::Metrics {
+            flush: cumulative.interval(&mut baseline),
+            ..Default::default()
+        };
+        cumulative.record(40_000);
+        cumulative.record(40_000);
+        let current = client::tty::Metrics {
+            flush: cumulative.interval(&mut baseline),
+            ..Default::default()
+        };
+        let values = tty(current, previous);
+        assert_eq!(values["tty.flush.p50"]["value"], 40_000);
+        assert_eq!(values["tty.flush.p95"]["value"], 40_000);
+        assert_eq!(values["tty.flush.p99"]["value"], 40_000);
+    }
 
     #[test]
     fn numeric() {

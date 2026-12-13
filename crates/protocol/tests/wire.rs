@@ -146,6 +146,11 @@ fn quantiles() {
     assert_eq!(histogram.quantile(1000), u64::MAX);
 
     let mut value = serde_json::to_value(histogram).unwrap();
+    assert_eq!(value.as_object().unwrap().len(), 4);
+    assert_eq!(
+        serde_json::from_value::<wire::Histogram>(value.clone()).unwrap(),
+        histogram
+    );
     value["unexpected"] = true.into();
     assert!(serde_json::from_value::<wire::Histogram>(value).is_err());
 }
@@ -289,4 +294,16 @@ fn envelopes() {
         wire::unpack::<wire::keeper::Event>(&raw[4..]).unwrap(),
         output
     );
+}
+
+#[test]
+fn example() {
+    let readme = std::fs::read_to_string("../../README.md").unwrap();
+    let line = readme
+        .lines()
+        .find(|line| line.starts_with(r#"{"version":"#))
+        .unwrap();
+    let request: Request = serde_json::from_str(line).unwrap();
+    assert_eq!(request, Request::new(Command::create(80, 24).unwrap()));
+    assert!(request.check().is_ok());
 }

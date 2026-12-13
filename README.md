@@ -96,9 +96,8 @@ its source build identity. Use the same artifact for the host and its clients.
 
 Installing an upgrade leaves the live host on its existing executable and wire
 contract. Run `bagua upgrade` from the new executable to restart the host and
-reattach its live pane keepers. The Wire 11 upgrade command can drain a Wire 10
-host with a matching witness and keeper handoff support. Connect to the
-replacement host with a Wire 11 client. Takeover transfers control within a
+reattach its live pane keepers. Upgrade requires a matching witness and
+keeper handoff support. Connect to the replacement host with a Wire 14 client. Takeover transfers control within a
 compatible host. Keep the previous version and profile available for rollback.
 
 The selected ABI requires the Linux ELF loader, glibc and the executable's
@@ -897,12 +896,19 @@ on its own connection. Both consume the same commands as other callers.
 For example, a first request can be:
 
 ```json
-{"version":3,"id":1,"command":{"Workspace":{"Create":{"columns":80,"rows":24}}}}
+{"version":14,"id":1,"command":{"Workspace":{"Create":{"columns":80,"rows":24}}}}
 ```
 
-Replies distinguish model application or admission from `Finished`. Input is
-finished only when its complete encoded byte sequence is written to the PTY;
-it does not claim application consumption. Explicit close removes model objects
+Replies distinguish model application or admission from `Finished`. With a
+direct PTY or a keeper advertising `Hello.receipt`, successful input completion
+means the PTY accepted all encoded bytes. The host counts partial writes in
+`pty.tx` and waits for the remaining bytes. A disconnect can leave the outcome
+of unconfirmed bytes unknown. The host fails the pending request without
+replaying it. For older keepers retained across upgrade, completion and
+`pty.tx` reflect a drained host pipe. None of these signals proves the
+application consumed the input.
+
+Explicit close removes model objects
 first and finishes only after owned PTY/direct-child reclamation. A native
 resize failure is a failed effect after model application and is reported
 without claiming rollback. `inspect` delivers a complete screen and process
@@ -960,7 +966,7 @@ color, alternate screen, cursor positioning, line-wrap control, bracketed paste
 and SGR mouse reports. This is an explicit terminal profile, not automatic
 capability negotiation or qualification of every terminal emulator.
 Hello binds the host canvas and executable file identity; subscriptions bind
-target-scoped revisions. Use a matching host/client build and wire version 11.
+target-scoped revisions. Use a matching host/client build and wire version 14.
 Installed v0.1.0 speaks wire 2 and cannot consume these source changes.
 
 For explicit machine workflows, run the host described above. Open a new session with a complete
@@ -1193,6 +1199,10 @@ The endpoint uses `locus.endpoint`, then `LOCUS_API`, then the shared local defa
 requires a new invocation; reloading does not reconfigure a running host. Existing
 hosts retain their original settings and sessions.
 
+Latency percentiles use the histogram and peak for each activity window.
+Idle periods do not emit empty windows. An orderly exit flushes the last
+active window. The host telemetry returned by `status` stays cumulative.
+
 The shared Locus reporter keeps its bounded spool under
 `$XDG_STATE_HOME/bagua/locus`, or `$HOME/.local/state/bagua/locus`. The final directory
 must be canonical, owned by the current user and private (0700). A pre-existing
@@ -1230,7 +1240,7 @@ executable = "/absolute/path/to/hanlin"
 args = ["--home", "/absolute/path/to/hanlin-data", "mount", "read"]
 ```
 
-Use the current Bagua binary for the host and clients (wire 11). In the
+Use the current Bagua binary for the host and clients (wire 14). In the
 following example, session 1 owns pane 3. Obtain the host instance from
 `status`, then read the generation before each change. The first selection
 uses generation 0. The controller may select, replace or clear a binding.

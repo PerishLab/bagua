@@ -126,6 +126,10 @@ impl Host {
         self.telemetry
     }
 
+    pub(crate) fn measurements(&mut self) -> &mut Telemetry {
+        &mut self.telemetry
+    }
+
     pub fn transitions(&self) -> Vec<Transition> {
         self.tracker.snapshot()
     }

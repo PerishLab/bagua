@@ -3,7 +3,7 @@ use super::{
     pipe::{Slot, cancel, code},
 };
 use crate::{CHUNK, Failure, Stage, Transfer};
-use std::io;
+use std::{io, ptr};
 use windows_sys::Win32::{
     Foundation::{
         ERROR_BROKEN_PIPE, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_PIPE_NOT_CONNECTED, HANDLE,
@@ -31,48 +31,39 @@ impl Writer {
     }
 
     pub fn write(&mut self, buffer: &[u8]) -> Result<Transfer, Failure> {
-        self.harvest()
-            .map_err(|error| Failure::io(Stage::Write, error))?;
         if self.closed {
             return Ok(Transfer::Eof);
         }
         if self.pending {
-            return Ok(Transfer::Pending);
+            return self.harvest();
         }
         let length = buffer.len().min(CHUNK);
         if length == 0 {
             return Ok(Transfer::Bytes(0));
         }
-        self.slot
-            .reset()
-            .map_err(|error| Failure::io(Stage::Write, error))?;
+        if let Err(error) = self.slot.reset() {
+            self.closed = true;
+            return Err(Failure::io(Stage::Write, error));
+        }
         self.slot.buffer[..length].copy_from_slice(&buffer[..length]);
-        let mut written = 0u32;
         let ok = unsafe {
             WriteFile(
                 self.handle.raw(),
                 self.slot.buffer.as_ptr(),
                 length as u32,
-                &mut written,
+                ptr::null_mut(),
                 &mut self.slot.overlapped,
             )
         };
         if ok != 0 {
-            return Ok(Transfer::Bytes(written as usize));
+            return self.harvest();
         }
         match code() {
             ERROR_IO_PENDING => {
                 self.pending = true;
-                Ok(Transfer::Bytes(length))
+                Ok(Transfer::Pending)
             }
-            ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED => {
-                self.closed = true;
-                Ok(Transfer::Eof)
-            }
-            other => Err(Failure::io(
-                Stage::Write,
-                io::Error::from_raw_os_error(other as i32),
-            )),
+            error => self.fail(error),
         }
     }
 
@@ -86,10 +77,7 @@ impl Writer {
         self.pending.then(|| self.slot.event.raw())
     }
 
-    fn harvest(&mut self) -> io::Result<()> {
-        if !self.pending {
-            return Ok(());
-        }
+    fn harvest(&mut self) -> Result<Transfer, Failure> {
         let mut transferred = 0u32;
         let ok = unsafe {
             GetOverlappedResult(
@@ -101,22 +89,36 @@ impl Writer {
         };
         if ok != 0 {
             self.pending = false;
-            return Ok(());
+            if transferred != 0 {
+                return Ok(Transfer::Bytes(transferred as usize));
+            }
+            self.closed = true;
+            return Err(Failure::io(
+                Stage::Write,
+                io::Error::from(io::ErrorKind::WriteZero),
+            ));
         }
         match code() {
-            ERROR_IO_INCOMPLETE => Ok(()),
-            ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED => {
-                self.pending = false;
-                self.closed = true;
-                Ok(())
-            }
-            other => {
-                self.pending = false;
-                Err(io::Error::from_raw_os_error(other as i32))
-            }
+            ERROR_IO_INCOMPLETE => Ok(Transfer::Pending),
+            error => self.fail(error),
+        }
+    }
+
+    fn fail(&mut self, error: u32) -> Result<Transfer, Failure> {
+        self.pending = false;
+        self.closed = true;
+        match error {
+            ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED => Ok(Transfer::Eof),
+            other => Err(Failure::io(
+                Stage::Write,
+                io::Error::from_raw_os_error(other as i32),
+            )),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 impl Drop for Writer {
     fn drop(&mut self) {

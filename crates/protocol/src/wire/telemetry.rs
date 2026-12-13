@@ -1,13 +1,24 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Histogram {
     pub buckets: [u64; 16],
     pub samples: u64,
     pub total: u64,
     pub peak: u64,
+    #[serde(skip)]
+    recent: u64,
 }
+
+impl PartialEq for Histogram {
+    fn eq(&self, other: &Self) -> bool {
+        self.buckets == other.buckets
+            && (self.samples, self.total, self.peak) == (other.samples, other.total, other.peak)
+    }
+}
+
+impl Eq for Histogram {}
 
 impl Histogram {
     pub fn record(&mut self, value: u64) {
@@ -16,6 +27,21 @@ impl Histogram {
         self.samples = self.samples.saturating_add(1);
         self.total = self.total.saturating_add(value);
         self.peak = self.peak.max(value);
+        self.recent = self.recent.max(value);
+    }
+
+    pub fn interval(&mut self, previous: &mut Self) -> Self {
+        let interval = Self {
+            buckets: std::array::from_fn(|index| {
+                self.buckets[index].saturating_sub(previous.buckets[index])
+            }),
+            samples: self.samples.saturating_sub(previous.samples),
+            total: self.total.saturating_sub(previous.total),
+            peak: std::mem::take(&mut self.recent),
+            recent: 0,
+        };
+        *previous = *self;
+        interval
     }
 
     pub fn quantile(&self, permille: u16) -> u64 {
@@ -42,6 +68,27 @@ pub struct Telemetry {
     pub pty: Pty,
     pub terminal: Engine,
     pub ipc: Ipc,
+}
+
+impl Telemetry {
+    pub fn interval(&mut self, previous: &mut Self) -> Self {
+        let mut current = *self;
+        current.host.tick = self.host.tick.interval(&mut previous.host.tick);
+        current.host.rpc = self.host.rpc.interval(&mut previous.host.rpc);
+        current.host.probe = self.host.probe.interval(&mut previous.host.probe);
+        current.terminal.feed = self.terminal.feed.interval(&mut previous.terminal.feed);
+        current.terminal.snapshot = self
+            .terminal
+            .snapshot
+            .interval(&mut previous.terminal.snapshot);
+        current.terminal.history = self
+            .terminal
+            .history
+            .interval(&mut previous.terminal.history);
+        current.ipc.encode = self.ipc.encode.interval(&mut previous.ipc.encode);
+        current.ipc.frame = self.ipc.frame.interval(&mut previous.ipc.frame);
+        current
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

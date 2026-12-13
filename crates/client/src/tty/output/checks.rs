@@ -1,5 +1,21 @@
 use super::*;
 
+#[test]
+fn measurement() {
+    let mut output = Output::default();
+    output.metrics.flush.record(500_000);
+    assert_eq!(output.measure().flush.peak, 500_000);
+    output.metrics.flush.record(40_000);
+    output.metrics.flush.record(40_000);
+    let window = output.measure().flush;
+    assert_eq!(window.samples, 2);
+    assert_eq!(window.peak, 40_000);
+    assert_eq!(window.quantile(990), 40_000);
+    assert_eq!(output.metrics().flush.peak, 500_000);
+    assert_eq!(output.metrics().flush.samples, 3);
+    assert_eq!(output.measure().flush.samples, 0);
+}
+
 #[derive(Default)]
 struct Slow {
     bytes: Vec<u8>,

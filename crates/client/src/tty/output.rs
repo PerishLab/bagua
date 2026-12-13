@@ -29,6 +29,7 @@ pub(super) struct Output {
     bytes: usize,
     count: usize,
     metrics: Metrics,
+    previous: Histogram,
 }
 
 struct Writing {
@@ -76,6 +77,13 @@ impl Output {
 
     pub fn metrics(&self) -> Metrics {
         self.metrics
+    }
+
+    pub fn measure(&mut self) -> Metrics {
+        Metrics {
+            flush: self.metrics.flush.interval(&mut self.previous),
+            ..self.metrics
+        }
     }
 
     pub fn flush(&mut self, writer: &mut impl Write) -> io::Result<()> {

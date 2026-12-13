@@ -3,23 +3,31 @@ use crate::keeper::{Runner, ring::CAPACITY};
 use std::os::unix::net::UnixStream;
 
 fn pair() -> (Client, Pipe) {
-    let (client, server) = UnixStream::pair().unwrap();
-    let client = Client {
-        path: PathBuf::new(),
-        instance: [0; 16],
-        pipe: Pipe::stream(client).unwrap(),
-        binary: true,
-        output: VecDeque::new(),
-        more: false,
-        eof: false,
-        exit: None,
-        fault: None,
-        retiring: false,
-        encoded: 0,
-        describing: false,
-        context: None,
-    };
+    let (client, server) = Client::paired(false);
     (client, Pipe::stream(server).unwrap())
+}
+
+impl Client {
+    pub(crate) fn paired(receipt: bool) -> (Self, UnixStream) {
+        let (client, server) = UnixStream::pair().unwrap();
+        let client = Client {
+            path: PathBuf::new(),
+            instance: [0; 16],
+            pipe: Pipe::stream(client).unwrap(),
+            binary: true,
+            input: Input::new(receipt),
+            output: VecDeque::new(),
+            more: false,
+            eof: false,
+            exit: None,
+            fault: None,
+            retiring: false,
+            encoded: 0,
+            describing: false,
+            context: None,
+        };
+        (client, server)
+    }
 }
 
 #[test]
@@ -82,4 +90,65 @@ fn framing() {
     assert!(server.flush().unwrap());
     assert_eq!(client.read(&mut buf).unwrap(), Transfer::Bytes(6));
     assert_eq!(&buf[..6], b"legacy");
+}
+
+#[test]
+fn pressure() {
+    for receipt in [false, true] {
+        let (mut client, mut server) = pair();
+        client.input = Input::new(receipt);
+        for _ in 0..32 {
+            client.pipe.input(&[1; pty::CHUNK], true, false).unwrap();
+        }
+        assert_eq!(client.write(b"abc").unwrap(), Transfer::Pending);
+        assert!(!client.pipe.idle());
+        for _ in 0..32 {
+            assert_eq!(
+                server.next().unwrap(),
+                Some(keeper::Request::Input(vec![1; pty::CHUNK]))
+            );
+            client.observe().unwrap();
+        }
+        let data = b"abc".to_vec();
+        let expected = if receipt {
+            keeper::Request::Write(data)
+        } else {
+            keeper::Request::Input(data)
+        };
+        assert_eq!(server.next().unwrap(), Some(expected));
+        if receipt {
+            assert_eq!(client.write(b"abc").unwrap(), Transfer::Pending);
+            server.send(&keeper::Event::Written(3)).unwrap();
+            assert!(server.flush().unwrap());
+            client.observe().unwrap();
+        }
+        assert!(client.writable());
+        assert_eq!(client.write(b"abc").unwrap(), Transfer::Bytes(3));
+        assert_eq!(server.next::<keeper::Request>().unwrap(), None);
+    }
+}
+
+#[test]
+fn invalid() {
+    for count in [0, 4] {
+        let (mut client, mut server) = pair();
+        client.input = Input::new(true);
+        assert_eq!(client.write(b"abc").unwrap(), Transfer::Pending);
+        assert!(!client.writable());
+        server.send(&keeper::Event::Written(count)).unwrap();
+        assert!(server.flush().unwrap());
+        assert!(client.write(b"abc").is_err());
+        assert!(client.pipe.closed());
+    }
+}
+
+#[test]
+fn broken() {
+    for receipt in [false, true] {
+        let (mut client, server) = pair();
+        client.input = Input::new(receipt);
+        drop(server);
+        assert_eq!(client.write(b"abc").unwrap(), Transfer::Eof);
+        assert!(client.write(b"abc").is_err());
+    }
 }

@@ -31,7 +31,7 @@ impl Runner {
             }
             Self::Kept(client) => {
                 target.extend(client.event());
-                client.buffered(read)
+                client.buffered(read) || (write && client.writable())
             }
         }
     }

@@ -88,6 +88,8 @@ paint 含完整 typed 行与 cursor 状态。diff 只与上一幅完全写出的
 
 ### 实时升级与 keeper
 
+keeper/v1 的 Hello.receipt 缺省为 false。协商成功后每个 pane 同时只发一个 Write 块，按原生 PTY 实际写入的 Written 字节推进用户输入或终端应答。断链时未确认部分结果未知，原请求失败，重连不重放也不承接旧回执。旧 keeper 沿用 Input，仅在 host 管道排空后记账。公开控制协议保持 Wire 14。Locus 活动窗口单独统计峰值，status 保留进程累计值。
+
 `bagua upgrade`（及 `bagua upgrade --restart`）经解耦的每 pane keeper（`bagua keeper`，在所有者私有本地 IPC 上说版本化 `keeper/v1`；`Capability.binary` 协商 `0x8E` 原始字节 `Output`/`Input` 通道，重附着旧 keeper 时自动回退 JSON）编排无损 live host 升级。每个 live pane 的 OS PTY / Windows ConPTY（`HPCON`）与子进程活在薄 keeper 进程及其有界 raw-byte reconnect ring 中，永不进入 `bagua host`。`Command::Drain { manifest: Some(Policy::Retain) }` 期间，host 从 live keeper 分离且不终止它们，持久化无秘密、所有者私有、TTL 绑定的 `SessionManifest`（消费即删；不持久化 pane 环境），携带会话初始目录，以及各 pane 的 keeper endpoint 与 instance nonce，退出前释放自身 endpoint；CLI 再绑定新 host 实例，直接以 `State::Running` 重附着 live keeper（仅当 keeper 已消失才回退 `State::Pending`）。keeper 经连续 output frame 重放有界原始输出，随后是后续 PTY 输出。显式 `bagua shutdown` 与 pane `close` 仍发送 `keeper/v1` `Terminate` 以回收 keeper 与子进程树。交互 client 在 host 重启时进入独立 `Reconnecting` 状态，丢弃 pending intent 且不 replay，在新 host `instance` 上重置 cursor/catalog，并以 Observer 严格重加入兼容 host，带显式 `Acquire` 提示。wire14 升级命令接受带已知 instance、restart、keeper handoff 与 manifest 支持的已见证 Wire 10、11、12 或 13 host；其对旧 host 的唯一请求是以旧版 JSON 分帧发送的保留 drain。替换实例上的全部流量使用 Wire 14。正式资格与已安装消费属发布父级与独立 Seatrial Scene。
 
 ### Linux 只读 mount

@@ -83,9 +83,9 @@ impl Service {
         loop {
             let stopping = stop.load(Ordering::Relaxed);
             let running = self.step(stop)?;
-            self.metrics.sample(|| self.host.telemetry());
+            self.metrics
+                .sample(self.host.measurements(), Instant::now(), running);
             if !running {
-                self.metrics.finish(self.host.telemetry());
                 return Ok(());
             }
             if !stopping && stop.load(Ordering::Relaxed) {

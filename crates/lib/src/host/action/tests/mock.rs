@@ -136,6 +136,7 @@ impl Mock {
             instance,
             pid: 42,
             exited: None,
+            receipt: false,
         };
         let handle = std::thread::spawn(move || {
             let mut first = Link::accept(&mut listener);

@@ -1,3 +1,7 @@
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests;
+mod transfer;
+
 use super::{
     Host,
     pane::{Pane, Write},
@@ -127,7 +131,9 @@ impl Pane {
             self.cancel(&mut completed);
         } else {
             self.write(&mut completed, &mut metrics.pty);
-            if let Err(error) = self.drain(metrics) {
+            let drained = self.drain(metrics);
+            self.collect(&mut completed, &mut metrics.pty);
+            if let Err(error) = drained {
                 self.fault = Some(error);
                 self.reported = false;
                 self.retiring = true;
@@ -155,6 +161,7 @@ impl Pane {
             .encoded
             .saturating_add(encoded.saturating_sub(self.encoded));
         self.encoded = encoded;
+        self.collect(&mut completed, &mut metrics.pty);
         match observation {
             Ok(Some(exit)) => {
                 if self.exit.is_none() {
@@ -179,56 +186,6 @@ impl Pane {
         }
         self.reconcile(std::time::Instant::now());
         completed
-    }
-
-    fn write(&mut self, completed: &mut Vec<Completion>, metrics: &mut protocol::wire::Pty) {
-        let process = self.process.as_mut().unwrap();
-        let Some(write) = self.input.front_mut() else {
-            return;
-        };
-        let result = process.write(&write.bytes[write.offset..]);
-        match result {
-            Ok(Transfer::Bytes(count)) => {
-                metrics.tx = metrics.tx.saturating_add(count as u64);
-                write.offset += count;
-                if write.offset == write.bytes.len() {
-                    let write = self.input.pop_front().unwrap();
-                    completed.push((write.actor, write.request, Ok(())));
-                }
-            }
-            Ok(Transfer::Pending) => {}
-            other => {
-                let error = match other {
-                    Err(error) => error,
-                    _ => Failure::Native.into(),
-                };
-                let write = self.input.pop_front().unwrap();
-                completed.push((write.actor, write.request, Err(error)));
-            }
-        }
-    }
-
-    fn respond(&mut self, metrics: &mut protocol::wire::Pty) {
-        let process = self.process.as_mut().unwrap();
-        let bytes = self.replies.make_contiguous();
-        if bytes.is_empty() {
-            return;
-        }
-        match process.write(bytes) {
-            Ok(Transfer::Bytes(count)) => {
-                metrics.tx = metrics.tx.saturating_add(count as u64);
-                self.replies.drain(..count);
-            }
-            Ok(Transfer::Pending) => {}
-            other => {
-                self.fault = Some(match other {
-                    Err(error) => error,
-                    _ => Failure::Native.into(),
-                });
-                self.reported = false;
-                self.replies.clear();
-            }
-        }
     }
 
     fn drain(&mut self, metrics: &mut protocol::wire::Telemetry) -> Result<(), Fault> {
@@ -310,6 +267,7 @@ impl Pane {
     }
 
     fn cancel(&mut self, completed: &mut Vec<Completion>) {
+        self.writing = None;
         for write in self.input.drain(..) {
             completed.push((write.actor, write.request, Err(Failure::Native.into())));
         }
