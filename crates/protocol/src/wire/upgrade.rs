@@ -71,3 +71,24 @@ pub struct Diagnostics {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<Transition>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restoration {
+    pub previous: [u8; 16],
+    pub panes: Vec<Restored>,
+    pub sessions: Vec<Continuity>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restored {
+    pub pane: workspace::Id,
+    pub attached: bool,
+    pub receipt: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Continuity {
+    pub source: workspace::Id,
+    pub actor: workspace::Id,
+    pub target: workspace::Id,
+}

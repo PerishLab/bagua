@@ -35,7 +35,9 @@ fn upgrade() {
     );
     shell.until("Host restarted; restored 1 session(s)");
     assert_eq!(shell.finish(), 0);
-    first.until("Reconnected as Observer");
+    first.until("control restored");
+    first.send(b"Write-Output ($saved + 3)\r");
+    first.until("780");
     first.until("[host-drift]");
     first.send(b"\x07d");
     assert_eq!(first.finish(), 0);

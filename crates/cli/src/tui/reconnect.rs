@@ -1,3 +1,6 @@
+mod successor;
+pub(super) use successor::{launch, notice, recover};
+
 use crate::{error::Error, session::Session};
 use bagua::ipc::Connection;
 use client::Terminal;
@@ -11,6 +14,7 @@ use std::{
 use workspace::{Geometry, Id, Operation, Target};
 
 pub(super) struct Rejoined {
+    pub successor: Option<std::process::Command>,
     pub channel: bagua::ipc::Channel,
     pub actor: Id,
     pub instance: Option<[u8; 16]>,
@@ -29,6 +33,9 @@ pub(super) struct Spec<'a> {
     pub size: (u16, u16),
     pub reserved: u16,
     pub image: Option<Image>,
+    pub config: &'a crate::config::Loaded,
+    pub previous: Option<[u8; 16]>,
+    pub owner: Option<Id>,
 }
 
 pub(super) fn attempt(
@@ -41,7 +48,8 @@ pub(super) fn attempt(
     app.status("Reconnecting to host... (Esc or Ctrl-C to exit)");
     let deadline = Instant::now() + Duration::from_secs(15);
     let mut keyboard = client::Keyboard::default();
-    let mut last = Instant::now() - Duration::from_secs(1);
+    let mut next = Instant::now();
+    let mut interval = Duration::from_millis(25);
     while !stop.load(Ordering::Relaxed) {
         if app.dirty() {
             terminal.present(app.paint()?)?;
@@ -51,8 +59,9 @@ pub(super) fn attempt(
         if cancelled(terminal, &mut keyboard)? {
             return Ok(None);
         }
-        if last.elapsed() >= Duration::from_millis(200) {
-            last = Instant::now();
+        if Instant::now() >= next {
+            next = Instant::now() + interval;
+            interval = (interval * 2).min(Duration::from_millis(200));
             if let Some(rejoined) = probe(spec)? {
                 return Ok(Some(rejoined));
             }
@@ -132,15 +141,23 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
     let snapshot = rpc
         .call(Command::Workspace(Operation::Read), false)?
         .ok_or(Failure::Payload)?;
-    let matched = spec
-        .name
-        .and_then(|label| snapshot.sessions().find(|s| s.name() == label))
+    let claim = successor::claim(spec, &rpc);
+    let matched = claim
+        .and_then(|entry| snapshot.sessions().find(|s| s.id() == entry.target))
+        .or_else(|| {
+            spec.name
+                .and_then(|label| snapshot.sessions().find(|s| s.name() == label))
+        })
         .or_else(|| snapshot.sessions().find(|s| s.id() == spec.target))
         .or_else(|| snapshot.sessions().next());
     let Some(found) = matched else {
         return Ok(None);
     };
     let session = found.id();
+    let continuation = successor::plan(spec, &rpc, session, claim);
+    let successor = continuation
+        .as_ref()
+        .and_then(|entry| entry.command(spec, &rpc, session));
     let extent = super::extent(spec.size.0, spec.size.1, spec.reserved)
         .unwrap_or_else(|| terminal::Extent::new(80, 24).unwrap());
     let viewport = Geometry::new(
@@ -152,6 +169,11 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
         Command::Workspace(Operation::Join { session, viewport }),
         false,
     )?;
+    if successor.is_none()
+        && let Some(entry) = continuation
+    {
+        entry.restore(&mut rpc, session)?;
+    }
     let snapshot = rpc
         .call(Command::Workspace(Operation::Read), false)?
         .ok_or(Failure::Payload)?;
@@ -165,6 +187,7 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
     let actor = rpc.actor;
     let next = rpc.next;
     Ok(Some(Rejoined {
+        successor,
         instance: rpc.instance,
         isolated: rpc.isolated,
         channel: rpc.channel()?,

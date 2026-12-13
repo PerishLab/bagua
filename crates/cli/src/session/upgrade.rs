@@ -75,6 +75,7 @@ mod checks {
 
     fn witness(version: u16, schema: u64) {
         let mut greeting = Greeting {
+            restoration: None,
             version,
             actor: workspace::Id::new(1).unwrap(),
             canvas: workspace::Geometry::new(80, 24).unwrap(),

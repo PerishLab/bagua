@@ -32,6 +32,10 @@ impl Input {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub enum Command {
+    Resume {
+        previous: [u8; 16],
+        claim: crate::wire::Continuity,
+    },
     Mount {
         scope: crate::wire::mount::Scope,
         action: crate::wire::mount::Action,

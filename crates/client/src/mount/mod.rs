@@ -18,6 +18,10 @@ pub(crate) struct Mounts {
 }
 
 impl App {
+    pub fn host(&self) -> Option<[u8; 16]> {
+        self.mounts.instance
+    }
+
     pub fn instance(&mut self, instance: Option<[u8; 16]>) {
         self.mounts = Mounts {
             instance,

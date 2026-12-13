@@ -68,6 +68,7 @@ pub(super) struct Runner {
     keyboard: client::Keyboard,
     size: (u16, u16),
     resized: Option<Resize>,
+    presentation: Presentation,
     pub(super) queue: VecDeque<Queued>,
     pub(super) bytes: usize,
     leaving: Option<Instant>,
@@ -76,6 +77,8 @@ pub(super) struct Runner {
     endpoint: Option<std::path::PathBuf>,
     image: Option<protocol::wire::Image>,
     restarting: bool,
+    handoff: bool,
+    pub(super) successor: Option<std::process::Command>,
     activity: Option<Instant>,
     counts: [u64; 4],
     measured: client::Metrics,
@@ -104,6 +107,7 @@ impl Runner {
             keyboard: client::Keyboard::default(),
             size: (0, 0),
             resized: None,
+            presentation: Presentation::new(Instant::now() - Duration::from_secs(1)),
             queue: VecDeque::new(),
             bytes: 0,
             leaving: None,
@@ -112,20 +116,12 @@ impl Runner {
             endpoint: None,
             image: None,
             restarting: false,
+            handoff: false,
+            successor: None,
             activity: None,
             counts: [0; 4],
             measured: client::Metrics::default(),
         }
-    }
-
-    pub fn endpoint(mut self, path: std::path::PathBuf) -> Self {
-        self.endpoint = Some(path);
-        self
-    }
-
-    pub fn scoped(mut self, scope: Option<locus::Context>) -> Self {
-        self.scope = scope;
-        self
     }
 
     pub fn run(
@@ -156,7 +152,6 @@ impl Runner {
         stop: &AtomicBool,
         signals: &crate::serve::Signals,
     ) -> Result<(), Error> {
-        let mut presentation = Presentation::new(Instant::now() - Duration::from_secs(1));
         while !stop.load(Ordering::Relaxed) {
             self.recover()?;
             self.browser.reap();
@@ -184,6 +179,7 @@ impl Runner {
                     if !self.recoverable() {
                         return Err(error);
                     }
+                    self.presentation.cancel();
                     if !self.rejoin(terminal, stop)? {
                         break;
                     }
@@ -193,7 +189,7 @@ impl Runner {
             let sequence = self.next;
             self.release();
             self.pending()?;
-            let input = self.leaving.is_none() && self.input(terminal, &mut presentation)?;
+            let input = self.leaving.is_none() && self.input(terminal)?;
             self.release();
             self.drain()?;
             let resized = terminal.resized();
@@ -207,12 +203,7 @@ impl Runner {
             self.sizing()?;
             self.pending()?;
             self.channel.flush()?;
-            if self.app.dirty() && !self.suspended && self.cadence(&presentation).is_zero() {
-                terminal.present(self.app.paint()?)?;
-                self.counts[2] = self.counts[2].saturating_add(u64::from(self.app.projecting()));
-                self.app.clean();
-                presentation.paint(self.size, Instant::now());
-            }
+            self.paint(terminal)?;
             self.copies(terminal);
             terminal.flush()?;
             self.measure(terminal, false);
@@ -224,7 +215,7 @@ impl Runner {
             let closed = self.leaving.is_none() && self.app.done();
             let copying = self.app.copying().is_some() && !terminal.writing();
             if !ready && !closed && !copying {
-                self.pause(terminal, &presentation, signals)?;
+                self.pause(terminal, signals)?;
             }
         }
         self.copies(terminal);
@@ -255,6 +246,7 @@ impl Runner {
             return Ok(());
         }
         if self.synchronizing(&message)? {
+            self.presentation.cancel();
             return Ok(());
         }
         let rejected = self.rejected(&message);
@@ -297,8 +289,9 @@ impl Runner {
                     .any(|pane| pane.id() == *id && pane.state() == workspace::State::Pending)
             });
         }
-        if matches!(message, Message::Lifecycle(_)) {
+        if let Message::Lifecycle(state) = &message {
             self.restarting = true;
+            self.handoff = matches!(state, protocol::wire::Lifecycle::Handoff);
         }
         if matches!(
             message,
@@ -306,7 +299,8 @@ impl Runner {
         ) {
             self.active();
         }
-        self.app.accept(message)?;
+        self.presentation
+            .accept(&mut self.app, message, Instant::now())?;
         if rejected {
             self.app
                 .status("Header reservation refused; application layout unchanged");

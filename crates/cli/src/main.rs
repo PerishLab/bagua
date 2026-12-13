@@ -137,6 +137,14 @@ fn observe(args: &Options, config: &config::Loaded) -> observation::Observer {
     all(target_os = "windows", target_arch = "x86_64")
 ))]
 fn initialize(args: &Options, config: &mut config::Loaded) -> Result<(), Error> {
+    if matches!(
+        args.selected(),
+        options::Action::Enter { .. }
+            | options::Action::Connect { .. }
+            | options::Action::Open { .. }
+    ) {
+        config.slot = slot();
+    }
     if !matches!(
         args.selected(),
         options::Action::Enter { .. }
@@ -223,4 +231,25 @@ fn report(error: Error, json: bool, request: u64) {
     } else {
         eprintln!("{}: {}", error.code(), error.message());
     }
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+fn slot() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let running = std::env::current_exe().ok()?;
+    let identity = startup::image(&running).ok()?;
+    let entry = std::env::args_os().next().map(PathBuf::from);
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let installed = home.map(|path| {
+        PathBuf::from(path)
+            .join(".local/bin")
+            .join(if cfg!(windows) { "bagua.exe" } else { "bagua" })
+    });
+    [entry, installed, Some(running)]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_absolute() && startup::image(path).ok() == Some(identity))
 }

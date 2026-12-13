@@ -38,6 +38,7 @@ fn image() {
     let inode = fs::metadata(&path).unwrap().ino();
     let metadata = fs::metadata(env!("CARGO_BIN_EXE_bagua")).unwrap();
     let message = protocol::wire::Message::Hello {
+        restoration: None,
         version: protocol::VERSION,
         client: workspace::Id::new(1).unwrap(),
         canvas: workspace::Geometry::new(80, 64).unwrap(),

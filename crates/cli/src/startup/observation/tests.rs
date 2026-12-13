@@ -31,6 +31,7 @@ fn peer(listener: UnixListener) {
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         let hello = Message::Hello {
+            restoration: None,
             version: protocol::VERSION,
             client: workspace::Id::new(actor).unwrap(),
             canvas: workspace::Geometry::new(80, 24).unwrap(),

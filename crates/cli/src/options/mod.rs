@@ -95,6 +95,8 @@ pub(crate) enum Action {
     #[command(about = "Connect an interactive observer; --take explicitly acquires control")]
     Connect {
         session: u64,
+        #[arg(long, hide = true, conflicts_with_all = ["take", "observe"])]
+        continuation: Option<String>,
         #[arg(long, requires = "take")]
         fixed: bool,
         #[command(flatten)]

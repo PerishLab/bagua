@@ -13,9 +13,9 @@ impl Runner {
         intents || keyboard
     }
 
-    fn deadline(&self, presentation: &Presentation) -> Option<Duration> {
+    fn deadline(&self) -> Option<Duration> {
         let now = Instant::now();
-        let paint = (self.app.dirty() && !self.suspended).then(|| now + self.cadence(presentation));
+        let paint = (self.app.dirty() && !self.suspended).then(|| now + self.cadence(now));
         let keyboard = self.accepting().then(|| self.keyboard.deadline()).flatten();
         let wait = flow::refresh::settle(self.vertical());
         self.app
@@ -40,7 +40,6 @@ impl Runner {
     pub(in crate::tui::runner) fn pause(
         &self,
         terminal: &Terminal,
-        presentation: &Presentation,
         signals: &crate::serve::Signals,
     ) -> Result<(), Error> {
         use rustix::event::{PollFd, PollFlags};
@@ -59,7 +58,7 @@ impl Runner {
         if !tty.is_empty() {
             events.push(PollFd::from_borrowed_fd(terminal.fd(), tty));
         }
-        bagua::ipc::poll(&mut events, self.deadline(presentation))?;
+        bagua::ipc::poll(&mut events, self.deadline())?;
         Ok(())
     }
 
@@ -67,7 +66,6 @@ impl Runner {
     pub(in crate::tui::runner) fn pause(
         &self,
         terminal: &Terminal,
-        presentation: &Presentation,
         signals: &crate::serve::Signals,
     ) -> Result<(), Error> {
         let mut sources = vec![signals.wake()];
@@ -78,7 +76,7 @@ impl Runner {
             sources.push(terminal.handle());
         }
         let timeout = self
-            .deadline(presentation)
+            .deadline()
             .into_iter()
             .chain(terminal.writing().then_some(flow::refresh::FRAME))
             .min();

@@ -18,6 +18,7 @@ enum Output {
 
 struct Greeting {
     version: u16,
+    restoration: Option<protocol::wire::Restoration>,
     actor: workspace::Id,
     canvas: workspace::Geometry,
     identity: Option<protocol::wire::Image>,
@@ -28,6 +29,7 @@ struct Greeting {
 }
 
 pub(crate) struct Session {
+    pub restoration: Option<protocol::wire::Restoration>,
     connection: Connection,
     pub actor: workspace::Id,
     pub canvas: workspace::Geometry,
@@ -74,6 +76,7 @@ impl Session {
         let greeting = match connection.receive()? {
             Message::Hello {
                 version,
+                restoration,
                 client,
                 canvas,
                 identity,
@@ -82,6 +85,7 @@ impl Session {
                 upgrade,
                 isolated,
             } => Greeting {
+                restoration,
                 version,
                 actor: client,
                 canvas,
@@ -99,6 +103,7 @@ impl Session {
         }
         crate::observation::event::Scope(context.as_ref()).connection(greeting.actor);
         let session = Self {
+            restoration: greeting.restoration,
             connection,
             scope: context,
             actor: greeting.actor,

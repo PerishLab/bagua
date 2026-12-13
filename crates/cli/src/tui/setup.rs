@@ -81,12 +81,15 @@ pub(super) fn prepare(
         }
         Action::Connect {
             session,
+            continuation,
             fixed,
             launch,
         } => {
             let session = Command::identity(*session)?;
             join(&mut rpc, session, geometry)?;
-            if args.take {
+            if let Some(origin) = continuation {
+                super::reconnect::recover(&mut rpc, session, origin)?;
+            } else if args.take {
                 acquire(&mut rpc, session, *fixed)?;
             }
             (session, crate::config::launch(launch)?)
@@ -102,6 +105,15 @@ pub(super) fn prepare(
     app.isolated(rpc.isolated);
     app.qualified(rpc.qualified);
     app.catalog(snapshot)?;
+    if matches!(
+        args.selected(),
+        Action::Connect {
+            continuation: Some(_),
+            ..
+        }
+    ) {
+        super::reconnect::notice(&mut app, config);
+    }
     rpc.call(
         Command::Subscribe {
             target: Target::Session(session),

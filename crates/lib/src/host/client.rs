@@ -54,6 +54,7 @@ impl Client {
             identity: host.identity,
             instance: Some(host.instance),
             witness: host.witness.clone(),
+            restoration: host.restoration(),
             upgrade: wire::Upgrade::native(),
             isolated: host.isolated,
             client: id,

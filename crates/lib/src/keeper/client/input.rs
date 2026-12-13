@@ -25,6 +25,10 @@ impl Input {
 }
 
 impl Client {
+    pub(crate) fn receipt(&self) -> bool {
+        self.input.receipt
+    }
+
     pub fn confirmed(&self) -> bool {
         self.input.confirmed > 0
     }

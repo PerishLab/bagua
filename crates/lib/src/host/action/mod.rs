@@ -33,6 +33,7 @@ impl Host {
                 self.complete(actor, id, Ok(()))
             }
             Command::Status => self.status(actor, id),
+            Command::Resume { previous, claim } => self.resume(actor, id, previous, claim),
             Command::Drain { manifest } => self.drain(actor, id, manifest),
             Command::Workspace(operation) => self.operation(actor, id, operation),
             Command::Start { pane, program } => self.start(actor, id, (pane, program)),

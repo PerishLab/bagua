@@ -97,8 +97,27 @@ its source build identity. Use the same artifact for the host and its clients.
 Installing an upgrade leaves the live host on its existing executable and wire
 contract. Run `bagua upgrade` from the new executable to restart the host and
 reattach its live pane keepers. Upgrade requires a matching witness and
-keeper handoff support. Connect to the replacement host with a Wire 14 client. Takeover transfers control within a
-compatible host. Keep the previous version and profile available for rollback.
+keeper handoff support. Each pane reports whether its keeper reattached and
+whether it confirms PTY writes. An older keeper may only confirm delivery to
+the host pipe. A missing keeper leaves the original process unconfirmed.
+Running keepers keep their original binaries.
+
+With handoff support on both sides, a connected Wire 14 client can launch
+the new client when its original, verified installation entry now points to
+the replacement host executable. Otherwise it can reconnect in place on the
+compatible wire. The prior controller resumes only when the host and session
+match the handoff record and nobody else has acquired control. Other clients
+remain observers. Follow the binding shown on reconnect to request control
+(default C-g a). Pending input is discarded during handoff. Check the last
+command before typing it again.
+
+Older clients may need a manual reconnect with a Wire 14 client. An older host
+without a controller record requires manual acquisition. Keep the previous
+version and profile available for rollback.
+
+On entry the interactive client requests a steady cursor and still honors
+application cursor hiding. Restoration of the previous blink mode depends on
+terminal support for saving and restoring DEC private modes.
 
 The selected ABI requires the Linux ELF loader, glibc and the executable's
 declared native shared libraries. Wharf builds the GNU target on its declared

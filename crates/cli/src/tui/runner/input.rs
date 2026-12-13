@@ -1,4 +1,4 @@
-use super::{Presentation, Runner};
+use super::Runner;
 use crate::error::Error;
 use client::{Gesture, Terminal};
 use crossterm::event::{Event, KeyEventKind};
@@ -59,11 +59,7 @@ impl Runner {
         Ok(Vec::new())
     }
 
-    pub(super) fn input(
-        &mut self,
-        terminal: &mut Terminal,
-        presentation: &mut Presentation,
-    ) -> Result<bool, Error> {
+    pub(super) fn input(&mut self, terminal: &mut Terminal) -> Result<bool, Error> {
         if !self.accepting() {
             return Ok(false);
         }
@@ -78,11 +74,9 @@ impl Runner {
             match self.keyboard.next(Instant::now()) {
                 Some(Ok(event)) => {
                     self.active();
-                    presentation.input(Instant::now());
                     self.event(event)?;
                 }
                 Some(Err(error)) => {
-                    presentation.input(Instant::now());
                     self.leader = false;
                     self.app.prefix(None);
                     self.app.error(notice(error));
