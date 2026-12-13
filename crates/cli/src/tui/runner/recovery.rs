@@ -9,6 +9,7 @@ pub(super) struct Recovery {
     started: Instant,
     request: Option<u64>,
     catalog: bool,
+    refused: bool,
 }
 
 impl Recovery {
@@ -35,7 +36,12 @@ impl Runner {
 
     pub(super) fn resolve(&mut self, resolution: Resolution) {
         match resolution {
-            Resolution::Refused(reason) => self.refuse(&reason),
+            Resolution::Refused(reason) => {
+                if let Some(recovery) = &mut self.recovery {
+                    recovery.refused = true;
+                }
+                self.refuse(&reason);
+            }
             Resolution::Unknown(reason) => {
                 self.refuse(&reason);
                 self.intents.clear();
@@ -46,6 +52,7 @@ impl Runner {
                         started: Instant::now(),
                         request: None,
                         catalog: false,
+                        refused: false,
                     });
                 }
                 self.app.recovering(true);
@@ -98,10 +105,12 @@ impl Runner {
                 if result.is_ok() && recovery.catalog {
                     self.fence = None;
                     self.routing.settle(&mut self.intents);
+                    if !recovery.refused {
+                        self.app
+                            .status("Live; uncertain input discarded, no replay");
+                    }
                     self.recovery = None;
                     self.app.recovering(false);
-                    self.app
-                        .status("Live; uncertain input discarded, no replay");
                 }
                 Ok(false)
             }

@@ -40,16 +40,38 @@ impl Client {
         pane: Id,
         launch: &keeper::Launch,
     ) -> Result<Self, Fault> {
-        let (path, instance) = start(executable, socket, pane, launch)?;
-        Self::attach(&path, instance, Duration::from_secs(5))
+        let started = start(executable, socket, pane, launch)?;
+        Self::connect(
+            &started.path,
+            started.instance,
+            Duration::from_secs(5),
+            Some(started.exit),
+        )
     }
 
     pub fn attach(path: &Path, expected: [u8; 16], limit: Duration) -> Result<Self, Fault> {
+        Self::connect(path, expected, limit, None)
+    }
+
+    fn connect(
+        path: &Path,
+        expected: [u8; 16],
+        limit: Duration,
+        notice: Option<std::sync::mpsc::Receiver<()>>,
+    ) -> Result<Self, Fault> {
         let deadline = Instant::now() + limit;
         let conn = loop {
             match crate::ipc::Connection::connect(path) {
                 Ok(conn) => break conn,
                 Err(_) if Instant::now() < deadline => {
+                    if notice
+                        .as_ref()
+                        .is_some_and(|signal| signal.try_recv().is_ok())
+                    {
+                        return Err(native(
+                            "keeper exited before accepting the launch connection",
+                        ));
+                    }
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 Err(error) => return Err(native(error)),
