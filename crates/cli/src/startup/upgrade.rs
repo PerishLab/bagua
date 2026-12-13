@@ -71,12 +71,14 @@ impl Upgrader<'_> {
                     "sessions": sessions,
                     "panes": panes,
                     "resumed": resumed,
+                    "keepers": fresh.restoration.as_ref().map(|result| &result.panes),
                 })
             );
         } else {
             println!(
                 "Host restarted; restored {sessions} session(s), {panes} pane(s) ({resumed} resumed)"
             );
+            keepers(&fresh);
         }
         Ok(())
     }
@@ -180,5 +182,21 @@ impl Upgrader<'_> {
             let _ = session.call(Command::Workspace(Operation::Detach(item.id())), false);
         }
         Ok(count)
+    }
+}
+
+fn keepers(fresh: &Session) {
+    match &fresh.restoration {
+        Some(report) => {
+            for entry in &report.panes {
+                let state = match (entry.attached, entry.receipt) {
+                    (false, _) => "keeper unavailable, original process unconfirmed",
+                    (true, false) => "keeper attached, host pipe completion only",
+                    (true, true) => "keeper attached, PTY write receipts",
+                };
+                println!("Pane {}  {state}", entry.pane.value());
+            }
+        }
+        None => println!("Keeper restoration report unavailable"),
     }
 }

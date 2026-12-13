@@ -34,6 +34,7 @@ pub(crate) fn run(path: &Path, args: &Options, config: crate::config::Loaded) ->
                 session
             })
     };
+    let mut successor = None;
     let result = connection
         .and_then(|rpc| {
             setup::prepare(
@@ -51,10 +52,10 @@ pub(crate) fn run(path: &Path, args: &Options, config: crate::config::Loaded) ->
             Some(runner) => {
                 let endpoint = crate::startup::location(path, config.runtime().is_some(), false)
                     .unwrap_or_else(|_| path.to_path_buf());
-                runner
-                    .configure(config)
-                    .endpoint(endpoint)
-                    .run(&mut terminal, &stop, &signals)
+                let mut runner = runner.configure(config).endpoint(endpoint);
+                runner.run(&mut terminal, &stop, &signals)?;
+                successor = runner.successor.take();
+                Ok(())
             }
             None => Ok(()),
         });
@@ -68,7 +69,11 @@ pub(crate) fn run(path: &Path, args: &Options, config: crate::config::Loaded) ->
         }
         (Err(error), _) => Err(error),
         (_, Err(error)) => Err(error.into()),
-        _ => Ok(()),
+        _ => {
+            drop(terminal);
+            drop(signals);
+            reconnect::launch(successor)
+        }
     }
 }
 

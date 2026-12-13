@@ -267,3 +267,21 @@ fn templates() {
 
 mod shell;
 mod socket;
+
+#[test]
+fn observer() {
+    let config = Loaded::disabled();
+    assert!(config.observer().to_ascii_lowercase().contains("c-g a"));
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("bagua.toml");
+    fs::write(
+        &path,
+        "[client]\nprefix='C-q'\n[bindings.prefix]\na='ignore'\nz='acquire'\n",
+    )
+    .unwrap();
+    let config = Loaded::read(Some(path.clone()), true).unwrap();
+    assert!(config.observer().contains("C-q z"));
+    fs::write(&path, "[bindings.prefix]\na='ignore'\n").unwrap();
+    let config = Loaded::read(Some(path), true).unwrap();
+    assert!(config.observer().contains("unavailable"));
+}

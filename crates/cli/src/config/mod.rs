@@ -30,6 +30,7 @@ pub(crate) fn strip(path: PathBuf) -> PathBuf {
 pub(crate) use runtime::sanitize;
 
 pub(crate) struct Loaded {
+    pub(crate) slot: Option<PathBuf>,
     path: Option<PathBuf>,
     explicit: bool,
     present: bool,
@@ -178,6 +179,7 @@ impl Loaded {
             .map_err(|error| Error::config(format!("{}: {}", display(&path), error.message())))?;
         let decor = check::decor(&config)?;
         Ok(Self {
+            slot: None,
             path,
             explicit,
             present,
@@ -258,6 +260,29 @@ impl Loaded {
         self.config.program.as_ref()
     }
 
+    pub fn observer(&self) -> String {
+        let bindings = &self.config.bindings;
+        let prefix = self.prefix();
+        let direct = bindings
+            .direct
+            .iter()
+            .find(|(_, value)| *value == "acquire");
+        let mapped = bindings
+            .prefix
+            .iter()
+            .find(|(_, value)| *value == "acquire");
+        let key = if let Some((key, _)) = direct {
+            key.clone()
+        } else if let Some((key, _)) = mapped {
+            format!("{prefix} {key}")
+        } else if !bindings.prefix.contains_key("a") {
+            format!("{prefix} a")
+        } else {
+            return "Reconnected as Observer; acquire binding unavailable".into();
+        };
+        format!("Reconnected as Observer; press {key} to acquire control")
+    }
+
     pub fn prefix(&self) -> &str {
         &self.config.client.prefix
     }
@@ -274,6 +299,7 @@ impl Loaded {
         next.environment = self.environment.clone();
         next.runtime = self.runtime.clone();
         next.browser = self.browser;
+        next.slot = self.slot.clone();
         #[cfg(any(
             all(target_os = "linux", target_arch = "x86_64"),
             all(target_os = "windows", target_arch = "x86_64")

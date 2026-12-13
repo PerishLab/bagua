@@ -241,7 +241,17 @@ impl Runner {
             }
             return true;
         }
-        self.enqueue(command)
+        let pane = match &command {
+            Command::Send { pane, input } if !matches!(input, protocol::Input::Mouse(_)) => {
+                Some(*pane)
+            }
+            _ => None,
+        };
+        let admitted = self.enqueue(command);
+        if admitted && let Some(pane) = pane.filter(|pane| self.app.focus() == Some(*pane)) {
+            self.presentation.input(pane, Instant::now());
+        }
+        admitted
     }
 
     pub(super) fn commands(

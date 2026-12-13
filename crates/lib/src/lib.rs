@@ -20,6 +20,7 @@ pub fn dispatch(request: Request) -> Result<Profile, Failure> {
         Command::Mount { .. }
         | Command::Status
         | Command::Drain { .. }
+        | Command::Resume { .. }
         | Command::Start { .. }
         | Command::Shell { .. }
         | Command::Inspect(_)
@@ -56,6 +57,7 @@ fn apply(
         Command::Mount { .. }
         | Command::Status
         | Command::Drain { .. }
+        | Command::Resume { .. }
         | Command::Start { .. }
         | Command::Shell { .. }
         | Command::Inspect(_)

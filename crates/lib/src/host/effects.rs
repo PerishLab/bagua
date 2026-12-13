@@ -26,6 +26,13 @@ impl Host {
         validate(&world, &self.panes)?;
         let changed = shape(&self.world) != shape(&world);
         self.world = world;
+        if let Some(record) = &mut self.restoration {
+            record.sessions.retain(|claim| {
+                self.world
+                    .session(claim.target)
+                    .is_some_and(|s| s.controller().is_none())
+            });
+        }
         if changed {
             self.layout = self.world.revision();
         }

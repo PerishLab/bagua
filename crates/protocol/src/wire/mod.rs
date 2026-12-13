@@ -19,7 +19,9 @@ pub use screen::Screen;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub use telemetry::{Engine, Histogram, Ipc, Loop, Pty, Telemetry, Transition};
-pub use upgrade::{Diagnostics, Lifecycle, Policy, SCHEMA, Upgrade, Witness};
+pub use upgrade::{
+    Continuity, Diagnostics, Lifecycle, Policy, Restoration, Restored, SCHEMA, Upgrade, Witness,
+};
 use workspace::Id;
 
 pub const REQUEST: usize = 131_072;
@@ -77,6 +79,8 @@ pub enum Message {
         instance: Option<[u8; 16]>,
         #[serde(default)]
         witness: Option<Witness>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restoration: Option<Restoration>,
         #[serde(default)]
         upgrade: Upgrade,
         #[serde(default)]

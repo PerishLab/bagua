@@ -1,6 +1,7 @@
 mod decor;
 mod gating;
 mod history;
+mod paint;
 mod recovery;
 mod staging;
 use super::*;

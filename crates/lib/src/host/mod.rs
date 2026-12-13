@@ -9,6 +9,8 @@ mod metrics;
 use action::mount;
 mod pane;
 mod publish;
+#[path = "action/restoration/mod.rs"]
+mod restoration;
 mod wait;
 
 use client::Client;
@@ -57,6 +59,7 @@ pub struct Host {
     scope: [u8; 16],
     instance: [u8; 16],
     witness: Option<protocol::wire::Witness>,
+    restoration: Option<protocol::wire::Restoration>,
     isolated: bool,
     draining: bool,
     saved: BTreeMap<Id, String>,
@@ -116,59 +119,6 @@ impl Host {
     pub fn witnessed(mut self, witness: protocol::wire::Witness) -> Self {
         self.witness = Some(witness);
         self
-    }
-
-    pub fn restore(&mut self, manifest: &workspace::Manifest, now: u64) -> Result<(), Failure> {
-        let (world, leaves) = manifest.restore(now)?;
-        self.world = world;
-        self.layout = self.world.revision();
-        self.saved.clear();
-        let places: Vec<_> = self
-            .world
-            .snapshot()
-            .sessions()
-            .flat_map(|session| {
-                let canvas = session.canvas();
-                session
-                    .windows()
-                    .map(move |window| window.placements(canvas))
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect();
-        for place in places {
-            let extent =
-                terminal::Extent::new(place.rect.geometry.columns(), place.rect.geometry.rows())
-                    .ok_or(Failure::Payload)?;
-            let mut pane = Pane::new(extent, self.history)?;
-            if let Some(leaf) = leaves.get(&place.pane) {
-                self.attach(place.pane, leaf, &mut pane)?;
-            }
-            self.panes.insert(place.pane, pane);
-        }
-        let _ = self.geometry()?;
-        Ok(())
-    }
-
-    fn attach(&mut self, id: Id, leaf: &workspace::Leaf, pane: &mut Pane) -> Result<(), Failure> {
-        if let Some(cwd) = &leaf.cwd {
-            self.saved.insert(id, cwd.clone());
-        }
-        let Some(kept) = &leaf.keeper else {
-            return Ok(());
-        };
-        let timeout = std::time::Duration::from_secs(2);
-        if let Ok(client) =
-            crate::keeper::Client::attach(std::path::Path::new(&kept.path), kept.instance, timeout)
-        {
-            if client.status().exit.is_none() {
-                pane.aligned = false;
-            }
-            pane.process = Some(crate::keeper::Runner::Kept(client));
-            self.world.observe(id, workspace::State::Running)?;
-        }
-        Ok(())
     }
 
     pub fn bound(mut self, socket: std::path::PathBuf) -> Self {

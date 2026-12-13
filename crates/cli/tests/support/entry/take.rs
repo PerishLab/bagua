@@ -119,3 +119,28 @@ fn connect() {
     next.until("CONNECT_OK");
     next.detach();
 }
+
+#[test]
+fn upgrade() {
+    let fixture = Fixture::cold();
+    let mut old = Peer::ordinary(&fixture, &[], Size::new(110, 28).unwrap());
+    old.until("control");
+    old.send(b"bagua_cookie=Kept; printf '\\117\\127\\116\\105\\122_READY\\n'\r");
+    old.until("OWNER_READY");
+    let pane = Id::new(3).unwrap();
+    let pid = fixture.context(pane).pid;
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_bagua"))
+        .args(["--no-config", "--socket"])
+        .arg(fixture.path())
+        .args(["--json", "upgrade"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["keepers"][0]["attached"], true);
+    old.until("control restored");
+    assert_eq!(fixture.context(pane).pid, pid);
+    old.send(b"printf '\\123\\125\\122\\126\\111\\126\\105\\104_%s\\n' \"$bagua_cookie\"\r");
+    old.until("SURVIVED_Kept");
+    old.detach();
+}

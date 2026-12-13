@@ -53,10 +53,11 @@ fn cursor() {
     before.cursor = Some(Point { x: 1, y: 1 });
     let mut after = before.clone();
     after.rows[0].push('x');
-    after.cursor = Some(Point { x: 2, y: 1 });
+    after.cursor = Some(Point { x: 2, y: 2 });
     let frame = String::from_utf8(after.render(Some(&before))).unwrap();
-    assert!(frame.contains("\x1b[2;3H"));
+    assert!(frame.contains("\x1b[3;3H"));
     assert!(!frame.contains("\x1b[?25"));
+    assert!(!frame.contains("\x1b[?12"));
 
     after.extent = Extent::new(80, 23).unwrap();
     let frame = String::from_utf8(after.render(Some(&before))).unwrap();
@@ -68,9 +69,66 @@ fn cursor() {
     assert_eq!(frame.matches("\x1b[?25l").count(), 1);
     assert!(!frame.contains("\x1b[?25h"));
 
+    let mut updated = hidden.clone();
+    updated.rows[1].push('y');
+    let frame = String::from_utf8(updated.render(Some(&hidden))).unwrap();
+    assert!(!frame.contains("\x1b[?25"));
+
     let frame = String::from_utf8(after.render(Some(&hidden))).unwrap();
-    assert_eq!(frame.matches("\x1b[?25h").count(), 1);
+    assert!(frame.ends_with("\x1b[3;3H\x1b[?25h\x1b[?2026l"));
     assert!(!frame.contains("\x1b[?25l"));
+}
+
+#[test]
+fn visibility() {
+    let mut app = app();
+    let pane = app.focus().unwrap();
+    let mut engine = terminal::Engine::new(Extent::new(80, 24).unwrap(), 0).unwrap();
+    for (bytes, visible) in [(b"a\x1b[?25l\r\nb".as_slice(), false), (b"\x1b[?25h", true)] {
+        engine.feed(bytes).unwrap();
+        app.accept(Message::Screen {
+            pane,
+            state: Screen::from(&engine.snapshot()),
+        })
+        .unwrap();
+        assert_eq!(app.paint().unwrap().cursor.is_some(), visible);
+    }
+
+    app.select(pane, Point::default(), false).unwrap();
+    assert!(app.paint().unwrap().cursor.is_none());
+    app.live();
+    assert!(app.paint().unwrap().cursor.is_some());
+
+    let commands = app.scroll(pane, -1).unwrap();
+    let [protocol::Command::History { read, .. }] = commands.as_slice() else {
+        panic!("expected a history read");
+    };
+    app.bind(1, pane, read);
+    let mut screen = Screen::from(&engine.snapshot());
+    screen.cursor.visible = false;
+    app.accept(Message::History {
+        request: 1,
+        state: protocol::wire::History {
+            ticket: read.ticket,
+            scope: protocol::wire::Scope {
+                host: [1; 16],
+                pane,
+                epoch: 0,
+            },
+            start: 0,
+            next: 1,
+            top: 0,
+            column: 0,
+            bytes: 0,
+            evicted: 0,
+            screen,
+        },
+    })
+    .unwrap();
+    assert!(app.history(pane).is_some());
+    assert!(app.paint().unwrap().cursor.is_none());
+    app.live();
+    assert!(app.paint().unwrap().cursor.is_some());
 }
 
 #[test]

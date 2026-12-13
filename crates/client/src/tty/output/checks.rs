@@ -107,6 +107,36 @@ fn paint(text: &str, bar: &str) -> Paint {
 }
 
 #[test]
+fn cursor() {
+    use crate::tty::{ENTER, LEAVE};
+    use terminal::Point;
+
+    assert!(ENTER.starts_with(b"\x1b[?12;25s\x1b[?1049h"));
+    assert!(LEAVE.ends_with(b"\x1b[?1049l\x1b[?12h\x1b[?25h\x1b[?12;25r"));
+    let mut bytes = ENTER.to_vec();
+    let mut output = Output::default();
+    for cursor in [
+        Some(Point { x: 0, y: 0 }),
+        Some(Point { x: 2, y: 1 }),
+        None,
+        Some(Point { x: 2, y: 1 }),
+    ] {
+        let mut frame = paint("A", "X");
+        frame.cursor = cursor;
+        output.present(frame).unwrap();
+        output.flush(&mut bytes).unwrap();
+    }
+    bytes.extend_from_slice(LEAVE);
+    let bytes = String::from_utf8(bytes).unwrap();
+    assert_eq!(bytes.matches("\x1b[?12l").count(), 1);
+    assert_eq!(bytes.matches("\x1b[?12h").count(), 1);
+    assert_eq!(bytes.matches("\x1b[?25l").count(), 2);
+    assert_eq!(bytes.matches("\x1b[?25h").count(), 3);
+    assert!(bytes.contains("\x1b[2;3H\x1b[?2026l"));
+    assert!(bytes.contains("\x1b[2;3H\x1b[?25h\x1b[?2026l"));
+}
+
+#[test]
 fn chunks() {
     let mut output = Output::default();
     let mut frame = paint("A", "X");
