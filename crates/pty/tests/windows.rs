@@ -180,7 +180,15 @@ fn context() {
     assert!(descendant.command.eq_ignore_ascii_case("powershell"));
     assert_eq!(canonical(&descendant.cwd), canonical(&nested));
 
+    let pending = runner.process.probe();
     runner.process.close().unwrap();
+    assert!(matches!(
+        pending(),
+        Err(Failure::Io {
+            stage: pty::Stage::Inspect,
+            ..
+        })
+    ));
     assert!(matches!(
         runner.process.context(),
         Err(Failure::Io {

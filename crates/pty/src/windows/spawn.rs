@@ -152,7 +152,7 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
         console: Some(console),
         reader: Some(reader),
         writer: Some(writer),
-        child: Some(child),
+        child: Some(child.into()),
         id: info.dwProcessId,
         size: AtomicU32::new(pack(launch.size)),
         exit: None,

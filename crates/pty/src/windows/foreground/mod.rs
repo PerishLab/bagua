@@ -1,22 +1,16 @@
 mod proc;
 mod tree;
 
-use super::Process;
+use super::handle::Handle;
 use crate::Foreground;
 use std::io;
 
-pub(super) fn read(process: &Process) -> io::Result<Foreground> {
-    if process.exit.is_some() || process.deadline.is_some() {
-        return Err(io::Error::other("pane process is exited or retiring"));
-    }
-    let child = process
-        .child
-        .as_ref()
-        .ok_or_else(|| io::Error::other("pane process handle is closed"))?;
+pub(super) fn read(id: u32, child: Option<&Handle>) -> io::Result<Foreground> {
+    let child = child.ok_or_else(|| io::Error::other("pane process is exited or retiring"))?;
     proc::alive(child.raw())?;
-    let root = proc::Target::open(process.id)?;
+    let root = proc::Target::open(id)?;
     let base = root.stamp()?;
-    let (target, image) = tree::select(process.id, base.started)?;
+    let (target, image) = tree::select(id, base.started)?;
     let before = target.stamp()?;
     let command = match image
         .as_deref()
@@ -34,7 +28,7 @@ pub(super) fn read(process: &Process) -> io::Result<Foreground> {
     }
     Ok(Foreground {
         pid: before.pid,
-        session: process.id,
+        session: id,
         started: before.started,
         command,
         cwd,

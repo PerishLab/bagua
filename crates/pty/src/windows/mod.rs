@@ -15,7 +15,10 @@ use handle::{Console, Handle};
 use reader::Reader;
 use std::{
     io,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -31,7 +34,7 @@ pub struct Process {
     console: Option<Console>,
     reader: Option<Reader>,
     writer: Option<Writer>,
-    child: Option<Handle>,
+    child: Option<Arc<Handle>>,
     id: u32,
     size: AtomicU32,
     exit: Option<Exit>,
@@ -43,9 +46,19 @@ pub struct Process {
 impl Process {
     pub fn context(&self) -> Result<crate::Foreground, Failure> {
         let started = Instant::now();
-        let result = foreground::read(self).map_err(|error| Failure::io(Stage::Inspect, error));
+        let read = self.probe();
+        let result = read();
         self.metrics.probe(started.elapsed());
         result
+    }
+
+    pub fn probe(&self) -> impl FnOnce() -> Result<crate::Foreground, Failure> + use<> {
+        let id = self.id;
+        let child = self.child.clone().filter(|_| self.deadline.is_none());
+        move || {
+            foreground::read(id, child.as_deref())
+                .map_err(|error| Failure::io(Stage::Inspect, error))
+        }
     }
 
     pub fn metrics(&self) -> Metrics {
