@@ -102,6 +102,10 @@ impl Terminal {
         self.output.metrics()
     }
 
+    pub fn measure(&mut self) -> Metrics {
+        self.output.measure()
+    }
+
     pub fn finish(&mut self) -> io::Result<()> {
         if !self.active {
             return Ok(());

@@ -171,6 +171,10 @@ impl Pack for keeper::Request {
                 writer.byte(keeper::INPUT);
                 writer.raw(bytes);
             }
+            Self::Write(bytes) => {
+                writer.byte(keeper::WRITE);
+                writer.raw(bytes);
+            }
             Self::Resize { columns, rows } => {
                 writer.byte(0x02);
                 writer.short(*columns);
@@ -189,6 +193,9 @@ impl Unpack for keeper::Request {
         let tag = reader.byte()?;
         if tag == FALLBACK {
             return json(reader.rest());
+        }
+        if tag == keeper::WRITE {
+            return Ok(Self::Write(reader.rest().to_vec()));
         }
         if tag == keeper::INPUT {
             return Ok(Self::Input(reader.rest().to_vec()));
@@ -214,6 +221,11 @@ impl Pack for keeper::Event {
             Self::Output(bytes) => {
                 writer.byte(keeper::OUTPUT);
                 writer.raw(bytes);
+                Ok(())
+            }
+            Self::Written(count) => {
+                writer.byte(0x04);
+                writer.word(*count);
                 Ok(())
             }
             Self::Eof => {
@@ -249,6 +261,7 @@ impl Unpack for keeper::Event {
         }
         let event = match tag {
             0x02 => Self::Eof,
+            0x04 => Self::Written(reader.word()?),
             0x03 => {
                 let flags = reader.byte()?;
                 if flags > 3 {

@@ -93,17 +93,24 @@ impl Runner {
         }
     }
 
-    pub(in crate::tui::runner) fn measure(&mut self, terminal: &Terminal) {
-        if self.activity.take().is_some()
-            && let Some(scope) = &self.scope
-        {
-            let mut current = terminal.metrics();
-            current.resizes = self.counts[0];
-            current.reports = self.counts[1];
-            current.projections = self.counts[2];
-            current.scrolls = self.counts[3];
-            crate::observation::metrics::client(scope, current, self.measured);
-            self.measured = current;
+    pub(in crate::tui::runner) fn measure(&mut self, terminal: &mut Terminal, finished: bool) {
+        let Some(scope) = &self.scope else {
+            return;
+        };
+        let Some(at) = self.activity else {
+            terminal.measure();
+            return;
+        };
+        if !finished && Instant::now() < at {
+            return;
         }
+        self.activity = None;
+        let mut current = terminal.measure();
+        current.resizes = self.counts[0];
+        current.reports = self.counts[1];
+        current.projections = self.counts[2];
+        current.scrolls = self.counts[3];
+        crate::observation::metrics::client(scope, current, self.measured);
+        self.measured = current;
     }
 }

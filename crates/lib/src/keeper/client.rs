@@ -11,14 +11,17 @@ use std::{
 };
 use workspace::Id;
 
+mod input;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests;
+use input::Input;
 
 pub(crate) struct Client {
     path: PathBuf,
     instance: [u8; 16],
     pipe: Pipe,
     binary: bool,
+    input: Input,
     output: VecDeque<u8>,
     more: bool,
     eof: bool,
@@ -60,6 +63,7 @@ impl Client {
         let keeper::Event::Hello {
             version,
             capabilities,
+            receipt,
             instance,
             exited,
             ..
@@ -75,6 +79,7 @@ impl Client {
             instance,
             pipe,
             binary: capabilities.binary,
+            input: Input::new(receipt),
             output: VecDeque::new(),
             more: false,
             eof: false,
@@ -121,16 +126,6 @@ impl Client {
             return Ok(Transfer::Eof);
         }
         Ok(Transfer::Pending)
-    }
-
-    pub fn write(&mut self, bytes: &[u8]) -> Result<Transfer, Fault> {
-        if self.pipe.closed() || self.eof {
-            return Ok(Transfer::Eof);
-        }
-        let bytes = &bytes[..bytes.len().min(pty::CHUNK)];
-        self.pipe.input(bytes, self.binary).map_err(native)?;
-        let _ = self.pipe.flush();
-        Ok(Transfer::Bytes(bytes.len()))
     }
 
     pub fn resize(&mut self, size: Size) -> Result<(), Fault> {
@@ -198,11 +193,6 @@ impl Client {
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    pub fn writable(&self) -> bool {
-        !self.pipe.closed() && self.pipe.idle()
-    }
-
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     pub fn events(&self, target: &mut Vec<*mut std::ffi::c_void>) {
         self.pipe.events(target);
     }
@@ -227,21 +217,36 @@ impl Client {
     }
 
     fn poll(&mut self) {
-        let _ = self.pipe.flush();
         self.more = false;
+        if self.pipe.closed() {
+            self.eof = true;
+            return;
+        }
+        if let Err(error) = self.pipe.flush() {
+            self.fault = Some(native(error));
+        }
         let retain = !self.retiring;
         for index in 0..16 {
             if self.saturated() {
                 break;
             }
-            let Ok(Some(step)) = self.pipe.pull(&mut self.output, retain) else {
-                break;
+            let step = match self.pipe.pull(&mut self.output, retain) {
+                Ok(Some(step)) => step,
+                Ok(None) => break,
+                Err(error) => {
+                    self.fault = Some(native(error));
+                    self.pipe.close();
+                    break;
+                }
             };
             match step {
                 Step::Output(bytes) => {
                     self.encoded = self.encoded.saturating_add(bytes as u64);
                 }
                 Step::Event(event) => self.ingest(event),
+            }
+            if self.pipe.closed() {
+                break;
             }
             self.more = index == 15;
         }
@@ -254,6 +259,12 @@ impl Client {
         match event {
             keeper::Event::Output(bytes) if !self.retiring => self.output.extend(bytes),
             keeper::Event::Output(_) => {}
+            keeper::Event::Written(count) => {
+                if !self.input.confirm(count as usize) {
+                    self.fault = Some(protocol::Failure::Payload.into());
+                    self.pipe.close();
+                }
+            }
             keeper::Event::Eof => self.eof = true,
             keeper::Event::Exit(value) => self.exit = Some(exit(value)),
             keeper::Event::Fault(value) => self.fault = Some(value),

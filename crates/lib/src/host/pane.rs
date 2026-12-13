@@ -10,6 +10,12 @@ use std::{collections::VecDeque, sync::Arc, time::Instant};
 use terminal::{Engine, Extent, Point, Revision, Snapshot};
 use workspace::Id;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Input,
+    Reply,
+}
+
 pub(super) struct Baseline {
     pub revision: Revision,
     pub extent: Extent,
@@ -51,6 +57,7 @@ pub(super) struct Pane {
     pub engine: Engine,
     pub process: Option<crate::keeper::Runner>,
     pub input: VecDeque<Write>,
+    pub writing: Option<Source>,
     pub replies: VecDeque<u8>,
     pub eof: bool,
     pub exit: Option<pty::Exit>,
@@ -86,6 +93,7 @@ impl Pane {
             engine,
             process: None,
             input: VecDeque::new(),
+            writing: None,
             replies: VecDeque::new(),
             eof: false,
             exit: None,

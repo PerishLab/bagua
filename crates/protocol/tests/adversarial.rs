@@ -118,3 +118,17 @@ fn corruption() {
         _ => panic!("expected hello"),
     }
 }
+
+#[test]
+fn receipts() {
+    use wire::keeper::{Event, LIMIT, Request};
+    let write = Request::Write(vec![0, 1, 255]);
+    let frame = wire::encode(&write, LIMIT).unwrap();
+    assert_eq!(wire::unpack::<Request>(&frame[4..]).unwrap(), write);
+    let written = Event::Written(32768);
+    let mut frame = wire::encode(&written, LIMIT).unwrap();
+    assert_eq!(wire::unpack::<Event>(&frame[4..]).unwrap(), written);
+    assert!(wire::unpack::<Event>(&frame[4..frame.len() - 1]).is_err());
+    frame.push(0);
+    assert!(wire::unpack::<Event>(&frame[4..]).is_err());
+}

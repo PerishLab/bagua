@@ -145,6 +145,10 @@ impl Terminal {
         self.output.metrics()
     }
 
+    pub fn measure(&mut self) -> Metrics {
+        self.output.measure()
+    }
+
     pub fn resized(&mut self) -> bool {
         std::mem::take(&mut self.resized)
     }

@@ -50,7 +50,7 @@ pub(crate) struct Duplex {
     incoming: Box<Slot>,
     outgoing: Box<Slot>,
     reading: bool,
-    writing: bool,
+    writing: usize,
     eof: bool,
     broken: bool,
     ready: usize,
@@ -64,7 +64,7 @@ impl Duplex {
             incoming: Slot::new()?,
             outgoing: Slot::new()?,
             reading: false,
-            writing: false,
+            writing: 0,
             eof: false,
             broken: false,
             ready: 0,
@@ -76,15 +76,19 @@ impl Duplex {
         self.offset < self.ready || self.eof
     }
 
+    pub fn broken(&self) -> bool {
+        self.broken
+    }
+
     pub fn writing(&self) -> bool {
-        self.writing
+        self.writing != 0
     }
 
     pub fn events(&self, target: &mut Vec<HANDLE>) {
         if self.reading {
             target.push(self.incoming.event.raw());
         }
-        if self.writing {
+        if self.writing() {
             target.push(self.outgoing.event.raw());
         }
     }
@@ -114,7 +118,7 @@ impl Duplex {
         if self.broken {
             return Ok(0);
         }
-        if self.writing {
+        if self.writing() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let length = data.len().min(BUFFER);
@@ -138,7 +142,7 @@ impl Duplex {
         }
         match code() {
             ERROR_IO_PENDING => {
-                self.writing = true;
+                self.writing = length;
                 Ok(length)
             }
             ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED => {
@@ -227,7 +231,7 @@ impl Duplex {
     }
 
     pub fn flush(&mut self) -> io::Result<()> {
-        if !self.writing {
+        if !self.writing() {
             return Ok(());
         }
         let mut count = 0u32;
@@ -235,18 +239,22 @@ impl Duplex {
             GetOverlappedResult(self.handle.raw(), &self.outgoing.overlapped, &mut count, 0)
         };
         if ok != 0 {
-            self.writing = false;
+            let expected = std::mem::take(&mut self.writing);
+            if count as usize != expected {
+                self.broken = true;
+                return Err(io::ErrorKind::WriteZero.into());
+            }
             return Ok(());
         }
         match code() {
             ERROR_IO_INCOMPLETE => Ok(()),
             ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED => {
-                self.writing = false;
+                self.writing = 0;
                 self.broken = true;
                 Ok(())
             }
             other => {
-                self.writing = false;
+                self.writing = 0;
                 Err(io::Error::from_raw_os_error(other as i32))
             }
         }
@@ -259,9 +267,9 @@ impl Drop for Duplex {
             cancel(self.handle.raw(), &self.incoming.overlapped);
             self.reading = false;
         }
-        if self.writing {
+        if self.writing() {
             cancel(self.handle.raw(), &self.outgoing.overlapped);
-            self.writing = false;
+            self.writing = 0;
         }
     }
 }

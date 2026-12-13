@@ -1,11 +1,13 @@
+mod input;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod probe;
+mod wait;
 
 use super::{codec::Pipe, ring::Ring};
+use input::Input;
 use protocol::wire::{Fault, keeper};
 use pty::{CHUNK, Process, Size, Transfer};
 use std::{
-    collections::VecDeque,
     io,
     path::Path,
     time::{Duration, Instant},
@@ -27,7 +29,7 @@ pub fn serve(path: &Path, pane: u64, instance: [u8; 16], launch: pty::Launch) ->
         instance,
         ring: Ring::default(),
         link: None,
-        input: VecDeque::new(),
+        input: Input::default(),
         eof: false,
         exit: None,
         terminating: false,
@@ -36,9 +38,7 @@ pub fn serve(path: &Path, pane: u64, instance: [u8; 16], launch: pty::Launch) ->
         #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
         probe: probe::Probe::default(),
     };
-    while server.step()? {
-        server.wait()?;
-    }
+    while server.step()? {}
     Ok(())
 }
 
@@ -49,7 +49,7 @@ struct Server {
     instance: [u8; 16],
     ring: Ring,
     link: Option<Pipe>,
-    input: VecDeque<Vec<u8>>,
+    input: Input,
     eof: bool,
     exit: Option<pty::Exit>,
     terminating: bool,
@@ -62,9 +62,9 @@ struct Server {
 impl Server {
     fn step(&mut self) -> io::Result<bool> {
         self.accept()?;
-        self.pump();
-        self.requests();
+        let requests = self.requests();
         self.write();
+        let pumping = self.pump();
         self.observe();
         #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
         if let Some(result) = self.probe.poll()? {
@@ -76,18 +76,32 @@ impl Server {
             self.emit(keeper::Event::Context(result));
         }
         self.flush();
-        if self.exit.is_none() || (!self.eof && !self.terminating) {
+        if !self.active() {
+            return Ok(false);
+        }
+        if requests && self.link.is_some() && !self.input.full() {
             return Ok(true);
+        }
+        if pumping && self.readable() {
+            return Ok(true);
+        }
+        self.wait()?;
+        Ok(true)
+    }
+
+    fn active(&mut self) -> bool {
+        if self.exit.is_none() || (!self.eof && !self.terminating) {
+            return true;
         }
         if let Some(joining) = self.joining {
             self.drain = Some(joining);
-            return Ok(Instant::now() < joining);
+            return Instant::now() < joining;
         }
         let deadline = self
             .drain
             .get_or_insert_with(|| Instant::now() + Duration::from_secs(2));
         let pending = self.link.as_ref().is_some_and(|link| !link.idle());
-        Ok(Instant::now() < *deadline && pending)
+        Instant::now() < *deadline && pending
     }
 
     fn emit(&mut self, event: keeper::Event) {
@@ -107,6 +121,7 @@ impl Server {
             instance: self.instance,
             pid: self.process.id(),
             exited: self.exit.map(convert),
+            receipt: true,
         };
         link.send(&hello)?;
         for bytes in self.ring.chunks() {
@@ -120,20 +135,18 @@ impl Server {
         }
         #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
         self.probe.detach();
+        self.input.detach();
         self.link = Some(link);
         self.joining = None;
         self.drain = None;
         Ok(())
     }
 
-    fn pump(&mut self) {
-        if !self.readable() {
-            return;
-        }
+    fn pump(&mut self) -> bool {
         let mut buf = [0u8; CHUNK];
         for _ in 0..16 {
             if !self.readable() {
-                break;
+                return true;
             }
             match self.process.read(&mut buf) {
                 Ok(Transfer::Bytes(count)) => {
@@ -143,45 +156,68 @@ impl Server {
                         let _ = link.output(chunk);
                     }
                 }
-                Ok(Transfer::Pending) => break,
+                Ok(Transfer::Pending) => return false,
                 Ok(Transfer::Eof) => {
                     self.eof = true;
                     self.emit(keeper::Event::Eof);
-                    break;
+                    return false;
                 }
                 Err(error) => {
                     self.emit(keeper::Event::Fault(fault(error)));
-                    break;
+                    return false;
                 }
             }
         }
+        true
     }
 
     fn readable(&self) -> bool {
-        !self.eof && !self.terminating && !self.link.as_ref().is_some_and(Pipe::congested)
+        !self.eof && !self.terminating && !self.congested()
     }
 
-    fn requests(&mut self) {
-        let mut items = Vec::new();
-        if let Some(link) = &mut self.link {
-            while let Ok(Some(request)) = link.next::<keeper::Request>() {
-                items.push(request);
+    fn congested(&self) -> bool {
+        self.link.as_ref().is_some_and(Pipe::congested)
+    }
+
+    fn detach(&mut self) {
+        self.link = None;
+        self.input.detach();
+    }
+
+    fn requests(&mut self) -> bool {
+        for _ in 0..16 {
+            if self.input.full() {
+                return true;
             }
-            if link.closed() {
-                self.link = None;
+            let Some(link) = &mut self.link else {
+                return false;
+            };
+            match link.next::<keeper::Request>() {
+                Ok(Some(request)) => self.handle(request),
+                Ok(None) if !link.closed() => return false,
+                _ => {
+                    self.detach();
+                    return false;
+                }
             }
         }
-        for request in items {
-            self.handle(request);
-        }
+        true
     }
 
     fn handle(&mut self, request: keeper::Request) {
         match request {
             keeper::Request::Input(bytes) if !bytes.is_empty() && !self.terminating => {
-                self.input.push_back(bytes);
+                self.input.push(bytes, false);
             }
             keeper::Request::Input(_) => {}
+            keeper::Request::Write(bytes)
+                if !bytes.is_empty() && !self.terminating && self.exit.is_none() =>
+            {
+                self.input.push(bytes, true);
+            }
+            keeper::Request::Write(_) => {
+                self.emit(keeper::Event::Fault(protocol::Failure::Unavailable.into()));
+            }
             keeper::Request::Resize { columns, rows } => {
                 if let Some(size) = Size::new(columns, rows)
                     && let Err(error) = self.process.resize(size)
@@ -206,7 +242,7 @@ impl Server {
             }
             keeper::Request::Terminate => {
                 self.terminating = true;
-                self.input.clear();
+                self.input = Input::default();
                 if let Err(error) = self.process.retire() {
                     self.emit(keeper::Event::Fault(fault(error)));
                 }
@@ -215,23 +251,29 @@ impl Server {
     }
 
     fn write(&mut self) {
-        while let Some(front) = self.input.front_mut() {
-            match self.process.write(front) {
-                Ok(Transfer::Bytes(count)) if count >= front.len() => {
-                    self.input.pop_front();
+        for _ in 0..16 {
+            let Some(bytes) = self.input.front(self.congested()) else {
+                return;
+            };
+            match self.process.write(bytes) {
+                Ok(Transfer::Bytes(0) | Transfer::Eof) => {
+                    let report = self.input.receipts();
+                    self.input = Input::default();
+                    if report {
+                        self.emit(keeper::Event::Fault(protocol::Failure::Unavailable.into()));
+                    }
+                    return;
                 }
                 Ok(Transfer::Bytes(count)) => {
-                    front.drain(..count);
+                    if let Some(event) = self.input.complete(count) {
+                        self.emit(event);
+                    }
                 }
-                Ok(Transfer::Pending) => break,
-                Ok(Transfer::Eof) => {
-                    self.input.clear();
-                    break;
-                }
+                Ok(Transfer::Pending) => return,
                 Err(error) => {
-                    self.input.clear();
+                    self.input = Input::default();
                     self.emit(keeper::Event::Fault(fault(error)));
-                    break;
+                    return;
                 }
             }
         }
@@ -252,55 +294,9 @@ impl Server {
         if let Some(link) = &mut self.link {
             let open = link.flush().unwrap_or(false) && !link.closed();
             if !open {
-                self.link = None;
+                self.detach();
             }
         }
-    }
-
-    fn deadline(&self) -> Option<Duration> {
-        self.drain
-            .into_iter()
-            .chain(self.process.deadline())
-            .min()
-            .map(|at| at.saturating_duration_since(Instant::now()))
-    }
-
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    fn wait(&self) -> io::Result<()> {
-        use rustix::event::{PollFd, PollFlags};
-        let mut events = vec![PollFd::new(&self.socket.listener, PollFlags::IN)];
-        if let Some(link) = &self.link {
-            if link.buffered() {
-                return Ok(());
-            }
-            events.push(link.event(true));
-        }
-        self.process
-            .events(&mut events, !self.input.is_empty(), self.readable());
-        crate::ipc::poll(&mut events, self.deadline())?;
-        Ok(())
-    }
-
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    fn wait(&self) -> io::Result<()> {
-        let writing = !self.input.is_empty();
-        let readable = self.readable() && self.process.readable();
-        let writable = writing && self.process.writable();
-        let connected = self.socket.ready() || self.link.as_ref().is_some_and(Pipe::ready);
-        if readable || writable || connected {
-            return Ok(());
-        }
-        let mut events = Vec::new();
-        if let Some(event) = self.socket.event() {
-            events.push(event);
-        }
-        if let Some(link) = &self.link {
-            link.events(&mut events);
-        }
-        events.extend(self.probe.event());
-        self.process.events(&mut events, writing, self.readable());
-        crate::ipc::windows::wait::wait(&events, self.deadline())?;
-        Ok(())
     }
 }
 
