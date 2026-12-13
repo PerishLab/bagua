@@ -7,12 +7,18 @@ use std::{
 };
 use workspace::Id;
 
+pub(super) struct Started {
+    pub path: PathBuf,
+    pub instance: [u8; 16],
+    pub exit: std::sync::mpsc::Receiver<()>,
+}
+
 pub(super) fn start(
     executable: &Path,
     socket: &Path,
     pane: Id,
     launch: &keeper::Launch,
-) -> Result<(PathBuf, [u8; 16]), Fault> {
+) -> Result<Started, Fault> {
     let dir = directory(socket).map_err(native)?;
     let instance = nonce();
     let path = dir.join(format!("pane-{}-{}.sock", pane.value(), hex(&instance)));
@@ -40,12 +46,19 @@ pub(super) fn start(
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(&payload).map_err(native)?;
     }
+    let (notify, exit) = std::sync::mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("bagua-keeper-reap".into())
         .spawn(move || {
-            let _ = child.wait();
+            if child.wait().is_ok() {
+                let _ = notify.send(());
+            }
         });
-    Ok((path, instance))
+    Ok(Started {
+        path,
+        instance,
+        exit,
+    })
 }
 
 fn directory(socket: &Path) -> io::Result<PathBuf> {

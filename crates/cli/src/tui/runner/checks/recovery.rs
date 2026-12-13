@@ -28,6 +28,12 @@ fn navigation() {
 
 #[test]
 fn synchronize() {
+    for refused in [false, true] {
+        feedback(refused);
+    }
+}
+
+fn feedback(refused: bool) {
     let (mut runner, mut wire, world) = setup();
     runner.stage(Gesture::Acquire).unwrap();
     runner.drain().unwrap();
@@ -48,6 +54,18 @@ fn synchronize() {
         .unwrap();
     assert!(runner.recovery.is_some());
     assert!(runner.intents.is_empty());
+    if refused {
+        runner.jobs.insert(10, Job::Start(Id::new(3).unwrap()));
+        runner
+            .receive(Message::Finished {
+                request: 10,
+                result: Err(protocol::wire::Fault {
+                    code: "keeper.io".into(),
+                    message: "executable missing".into(),
+                }),
+            })
+            .unwrap();
+    }
     runner.recover().unwrap();
     runner.channel.flush().unwrap();
     let request = wire.take().unwrap();
@@ -69,6 +87,19 @@ fn synchronize() {
         .unwrap();
     assert!(runner.recovery.is_none());
     assert!(runner.fence.is_none());
+    let expected: &[u8] = if refused {
+        b"Start pane:"
+    } else {
+        b"Live; uncertain"
+    };
+    assert!(
+        runner
+            .app
+            .draw()
+            .unwrap()
+            .windows(expected.len())
+            .any(|bytes| bytes == expected)
+    );
     assert!(runner.intents.is_empty());
     runner
         .stage(Gesture::Input(protocol::Input::Text("fresh".into())))

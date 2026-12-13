@@ -2,6 +2,22 @@ use super::*;
 use crate::keeper::{Runner, ring::CAPACITY};
 use std::os::unix::net::UnixStream;
 
+#[test]
+fn exited() {
+    let root = tempfile::tempdir().unwrap();
+    let (notify, exit) = std::sync::mpsc::channel();
+    notify.send(()).unwrap();
+    let error = Client::connect(
+        &root.path().join("absent.sock"),
+        [1; 16],
+        Duration::from_secs(1),
+        Some(exit),
+    )
+    .err()
+    .unwrap();
+    assert!(error.message.contains("keeper exited"));
+}
+
 fn pair() -> (Client, Pipe) {
     let (client, server) = Client::paired(false);
     (client, Pipe::stream(server).unwrap())
