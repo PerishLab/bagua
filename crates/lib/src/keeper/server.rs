@@ -1,3 +1,6 @@
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod probe;
+
 use super::{codec::Pipe, ring::Ring};
 use protocol::wire::{Fault, keeper};
 use pty::{CHUNK, Process, Size, Transfer};
@@ -30,6 +33,8 @@ pub fn serve(path: &Path, pane: u64, instance: [u8; 16], launch: pty::Launch) ->
         terminating: false,
         drain: None,
         joining: Some(Instant::now() + Duration::from_secs(5)),
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        probe: probe::Probe::default(),
     };
     while server.step()? {
         server.wait()?;
@@ -50,6 +55,8 @@ struct Server {
     terminating: bool,
     drain: Option<Instant>,
     joining: Option<Instant>,
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    probe: probe::Probe,
 }
 
 impl Server {
@@ -59,6 +66,15 @@ impl Server {
         self.requests();
         self.write();
         self.observe();
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        if let Some(result) = self.probe.poll()? {
+            let result = if self.terminating || self.exit.is_some() {
+                Err(protocol::Failure::Unavailable.into())
+            } else {
+                result
+            };
+            self.emit(keeper::Event::Context(result));
+        }
         self.flush();
         if self.exit.is_none() || (!self.eof && !self.terminating) {
             return Ok(true);
@@ -102,6 +118,8 @@ impl Server {
         if let Some(exit) = self.exit {
             link.send(&keeper::Event::Exit(convert(exit)))?;
         }
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        self.probe.detach();
         self.link = Some(link);
         self.joining = None;
         self.drain = None;
@@ -171,6 +189,13 @@ impl Server {
                     self.emit(keeper::Event::Fault(fault(error)));
                 }
             }
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            keeper::Request::Context => {
+                if let Err(error) = self.probe.start(self.process.probe()) {
+                    self.emit(keeper::Event::Context(Err(error.into())));
+                }
+            }
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             keeper::Request::Context => {
                 let result = self
                     .process
@@ -272,6 +297,7 @@ impl Server {
         if let Some(link) = &self.link {
             link.events(&mut events);
         }
+        events.extend(self.probe.event());
         self.process.events(&mut events, writing, self.readable());
         crate::ipc::windows::wait::wait(&events, self.deadline())?;
         Ok(())
