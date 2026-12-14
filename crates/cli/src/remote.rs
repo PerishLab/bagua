@@ -21,9 +21,8 @@ pub(crate) fn execute(args: &Options, config: crate::config::Loaded) -> Result<(
     if args.request == 0 {
         return Err(Failure::Identity.into());
     }
-    if matches!(args.selected(), Action::Control)
-        && (args.control.is_some() || args.session.is_some())
-    {
+    let attached = args.control.is_some() || args.session.is_some() || args.manage.is_some();
+    if matches!(args.selected(), Action::Control) && attached {
         return Err(Failure::Payload.into());
     }
     let path = args.socket.as_deref().ok_or(Failure::Unavailable)?;
@@ -55,7 +54,9 @@ pub(crate) fn execute(args: &Options, config: crate::config::Loaded) -> Result<(
         let Some(command) = command else {
             return remote.control();
         };
-        if let Some(session) = args.control.or(args.session) {
+        if let Some(session) = args.manage {
+            remote.manage(session, args.lease)?;
+        } else if let Some(session) = args.control.or(args.session) {
             remote.join(session, args.control.is_some())?;
         }
         let watch = matches!(command, protocol::Command::Subscribe { .. });

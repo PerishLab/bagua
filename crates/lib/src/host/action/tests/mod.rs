@@ -173,3 +173,61 @@ fn handoff() {
         );
     }
 }
+
+#[test]
+fn expire() {
+    let mut host = Host::new();
+    let actor = host.connect().unwrap();
+    let session = Id::new(1).unwrap();
+    let pane = Id::new(3).unwrap();
+    let viewport = Geometry::new(80, 24).unwrap();
+    run(
+        &mut host,
+        actor,
+        1,
+        [
+            Command::create(80, 24).unwrap(),
+            work(Operation::Join { session, viewport }),
+            work(Operation::Acquire {
+                session,
+                fixed: None,
+            }),
+            work(Operation::Lock {
+                pane,
+                expires: Some(1),
+            }),
+        ],
+    );
+    assert!(host.world.pane(pane).unwrap().lease().is_some());
+    host.tick().unwrap();
+    assert!(host.world.pane(pane).unwrap().lease().is_none());
+    let delegate = host.connect().unwrap();
+    run(
+        &mut host,
+        delegate,
+        1,
+        [work(Operation::Manage {
+            session,
+            viewport,
+            lease: None,
+        })],
+    );
+    host.submit(
+        delegate,
+        Request::identified(
+            2,
+            Command::Start {
+                pane,
+                program: protocol::wire::Program {
+                    executable: "/bin/true".into(),
+                    cwd: "/".into(),
+                    arguments: Vec::new(),
+                    environment: Default::default(),
+                },
+            },
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(!host.launches.contains_key(&pane));
+}

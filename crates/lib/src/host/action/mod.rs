@@ -61,7 +61,7 @@ impl Host {
     fn authorize(&self, actor: Id, id: Id) -> Result<(Id, Id), Failure> {
         let (session, window) = self.world.location(Target::Pane(id))?;
         let window = window.ok_or(Failure::Target)?;
-        self.world.session(session).unwrap().require(actor)?;
+        self.world.permit(actor, id)?;
         if self.world.pane(id).unwrap().state() != State::Pending || self.launches.contains_key(&id)
         {
             return Err(Failure::Pending);

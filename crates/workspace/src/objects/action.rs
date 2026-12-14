@@ -1,4 +1,4 @@
-use crate::{Geometry, Id, Sizing, Snapshot, Split, Target};
+use crate::{Geometry, Id, Lease, Sizing, Snapshot, Split, Target};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Creation {
@@ -12,6 +12,8 @@ pub struct Change {
     pub revision: u64,
     pub created: Vec<Target>,
     pub retired: Vec<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<Lease>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -89,5 +91,21 @@ pub enum Operation {
     Size {
         session: Id,
         sizing: Sizing,
+    },
+    Manage {
+        session: Id,
+        viewport: Geometry,
+        #[serde(default)]
+        lease: Option<u64>,
+    },
+    Lock {
+        pane: Id,
+        #[serde(default)]
+        expires: Option<u64>,
+    },
+    Unlock {
+        pane: Id,
+        #[serde(default)]
+        force: bool,
     },
 }

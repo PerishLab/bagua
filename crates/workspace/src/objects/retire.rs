@@ -15,6 +15,7 @@ impl World {
             revision,
             created: Vec::new(),
             retired,
+            lease: None,
         })
     }
 

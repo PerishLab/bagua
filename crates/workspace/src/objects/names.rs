@@ -11,15 +11,19 @@ impl World {
             return Err(Failure::Name);
         }
         let (session, window) = self.location(target)?;
-        self.sessions[&session].require(actor)?;
         match target {
             Target::Session(_) => {
+                self.sessions[&session].require(actor)?;
                 if self.find(&name).is_some_and(|found| found.id() != session) {
                     return Err(Failure::Conflict);
                 }
                 self.sessions.get_mut(&session).unwrap().name = name;
             }
             Target::Window(_) => {
+                let (controller, _) = self.sessions[&session].acting(actor)?;
+                if !controller && self.sessions[&session].selected() == Some(window.unwrap()) {
+                    return Err(Failure::Busy);
+                }
                 let session = self.sessions.get_mut(&session).unwrap();
                 if session
                     .windows
@@ -32,7 +36,10 @@ impl World {
                 window.name = name;
                 window.automatic = false;
             }
-            Target::Pane(_) => return Err(Failure::State),
+            Target::Pane(pane) => {
+                self.permit(actor, pane)?;
+                return Err(Failure::State);
+            }
         }
         Ok(())
     }

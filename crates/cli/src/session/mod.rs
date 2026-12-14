@@ -156,6 +156,27 @@ impl Session {
         Ok(())
     }
 
+    pub fn manage(&mut self, id: u64, lease: Option<u64>) -> Result<(), Error> {
+        let snapshot = self
+            .call(Command::Workspace(Operation::Read), false)?
+            .ok_or(Failure::Payload)?;
+        let id = Command::identity(id)?;
+        let geometry = snapshot
+            .sessions()
+            .find(|s| s.id() == id)
+            .ok_or(Failure::Target)?
+            .geometry();
+        self.call(
+            Command::Workspace(Operation::Manage {
+                session: id,
+                viewport: geometry,
+                lease,
+            }),
+            false,
+        )?;
+        Ok(())
+    }
+
     pub fn call(&mut self, command: Command, visible: bool) -> Result<Option<Snapshot>, Error> {
         let request = Request::identified(self.next, command)?;
         self.next = self.next.checked_add(1).ok_or(Failure::Identity)?;

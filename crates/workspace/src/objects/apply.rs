@@ -1,4 +1,4 @@
-use crate::{Change, Failure, Id, Operation, Outcome, Sizing, Target, Window, World};
+use crate::{Change, Failure, Id, Lease, Operation, Outcome, Pane, Sizing, Target, Window, World};
 
 impl World {
     pub fn apply(&mut self, actor: Id, operation: Operation) -> Result<Outcome, Failure> {
@@ -20,6 +20,7 @@ impl World {
             revision,
             created: Vec::new(),
             retired: Vec::new(),
+            lease: None,
         };
         self.mutate(actor, operation, &mut change)?;
         self.commit(revision, change.created.len() as u64);
@@ -84,6 +85,53 @@ impl World {
                     .adjust(divider, ratio, geometry)?;
             }
             Operation::Close(target) => change.retired = self.close(actor, target)?,
+            Operation::Manage {
+                session,
+                viewport,
+                lease,
+            } => self.edit(session)?.manage(actor, viewport, lease)?,
+            Operation::Lock { pane, expires } => {
+                self.permit(actor, pane)?;
+                self.fencing = self.fencing.checked_add(1).ok_or(Failure::Exhausted)?;
+                let lease = Lease {
+                    holder: actor,
+                    generation: self.fencing,
+                    expires,
+                };
+                let (session, window) = self.location(Target::Pane(pane))?;
+                self.sessions
+                    .get_mut(&session)
+                    .unwrap()
+                    .windows
+                    .get_mut(&window.unwrap())
+                    .unwrap()
+                    .panes
+                    .get_mut(&pane)
+                    .unwrap()
+                    .bind(Some(lease));
+                change.lease = Some(lease);
+            }
+            Operation::Unlock { pane, force } => {
+                let (session, window) = self.location(Target::Pane(pane))?;
+                let (controller, token) = self.sessions[&session].acting(actor)?;
+                if let Some(existing) = self.pane(pane).and_then(Pane::lease) {
+                    let owned = existing.holder == actor || token == Some(existing.generation);
+                    let forced = force && controller;
+                    if !owned && !forced {
+                        return Err(Failure::Busy);
+                    }
+                    self.sessions
+                        .get_mut(&session)
+                        .unwrap()
+                        .windows
+                        .get_mut(&window.unwrap())
+                        .unwrap()
+                        .panes
+                        .get_mut(&pane)
+                        .unwrap()
+                        .bind(None);
+                }
+            }
             Operation::Read
             | Operation::Create(_)
             | Operation::Enter(_)
@@ -101,6 +149,7 @@ impl World {
                 Target::Pane(created.pane),
             ],
             retired: Vec::new(),
+            lease: None,
         })
     }
 
@@ -112,7 +161,7 @@ impl World {
         self.capacity()?;
         let ids = self.ids(2)?;
         let session = self.edit(session)?;
-        session.require(actor)?;
+        let (controller, _) = session.acting(actor)?;
         if session.windows.len() >= 32 {
             return Err(Failure::Capacity);
         }
@@ -123,7 +172,9 @@ impl World {
         let window = Window::new(ids[0], ids[1], name);
         window.placements(session.canvas())?;
         session.windows.insert(ids[0], window);
-        session.selected = Some(ids[0]);
+        if controller {
+            session.selected = Some(ids[0]);
+        }
         Ok(vec![Target::Window(ids[0]), Target::Pane(ids[1])])
     }
 
@@ -131,22 +182,29 @@ impl World {
         self.capacity()?;
         let id = self.ids(1)?[0];
         let (session, window) = self.location(Target::Pane(pane))?;
+        let controller = self.permit(actor, pane)?;
         let session = self.edit(session)?;
-        session.require(actor)?;
         let geometry = session.canvas();
-        session
-            .windows
-            .get_mut(&window.unwrap())
-            .unwrap()
-            .split(pane, id, split, geometry)?;
-        session.selected = window;
+        let target = session.windows.get_mut(&window.unwrap()).unwrap();
+        target.split(pane, id, split, geometry)?;
+        if controller {
+            target.select(id)?;
+            session.selected = window;
+        }
         Ok(vec![Target::Pane(id)])
     }
 
     fn focus(&mut self, actor: Id, pane: Id) -> Result<(), Failure> {
         let (session, window) = self.location(Target::Pane(pane))?;
+        self.sessions[&session].require(actor)?;
+        if self
+            .pane(pane)
+            .and_then(Pane::lease)
+            .is_some_and(|lease| lease.holder != actor)
+        {
+            return Err(Failure::Busy);
+        }
         let session = self.edit(session)?;
-        session.require(actor)?;
         session
             .windows
             .get_mut(&window.unwrap())
@@ -158,7 +216,35 @@ impl World {
 
     fn close(&mut self, actor: Id, target: Target) -> Result<Vec<Id>, Failure> {
         let (session, _) = self.location(target)?;
-        self.sessions[&session].require(actor)?;
+        match target {
+            Target::Pane(pane) => {
+                self.permit(actor, pane)?;
+            }
+            Target::Window(win) => {
+                let (controller, _) = self.sessions[&session].acting(actor)?;
+                if !controller && self.sessions[&session].selected() == Some(win) {
+                    return Err(Failure::Busy);
+                }
+                let panes: Vec<Id> = self.sessions[&session].windows[&win]
+                    .panes
+                    .keys()
+                    .copied()
+                    .collect();
+                for pane in panes {
+                    self.permit(actor, pane)?;
+                }
+            }
+            Target::Session(_) => {
+                self.sessions[&session].require(actor)?;
+                if self.sessions[&session]
+                    .windows()
+                    .flat_map(Window::panes)
+                    .any(|pane| pane.lease().is_some_and(|lease| lease.holder != actor))
+                {
+                    return Err(Failure::Busy);
+                }
+            }
+        }
         self.remove(target)
     }
 }
