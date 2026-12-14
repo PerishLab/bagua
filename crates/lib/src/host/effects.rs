@@ -124,7 +124,7 @@ impl Host {
         pane.tracked = pane.engine.revision();
         let after = (extent, pane.engine.position().y);
         pane.reset();
-        pane.staged = Some(pane.engine.snapshot());
+        pane.staged = Some(pane.engine.frame());
         let result = pane.resize(extent);
         self.resized(id, before, after);
         Ok(result)

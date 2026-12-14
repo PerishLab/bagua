@@ -14,7 +14,7 @@ fn bursts() {
     let start = Instant::now();
     harness.host.panes.get_mut(&pane).unwrap().resized = Some(start);
     let wiped = start + Duration::from_millis(15);
-    let limit = wiped + Duration::from_millis(900);
+    let limit = wiped + Duration::from_millis(2500);
     harness.feed(b"\x1b[2Jwiped\r\n", wiped);
     assert!(harness.holding());
     assert_eq!(
@@ -62,16 +62,26 @@ fn bursts() {
     harness.host.panes.get_mut(&pane).unwrap().staged = None;
     assert_eq!(frames(&harness.pump(&[actor])[0]), 1);
     assert!(harness.host.panes[&pane].staged.is_some());
+    assert_eq!(
+        harness.host.panes[&pane].staged.as_ref().unwrap().history(),
+        0
+    );
 
     let dump = "line\r\n".repeat(16);
-    for step in [80u64, 180, 860] {
+    for step in [80u64, 240, 2400] {
         let at = start + Duration::from_millis(step);
         harness.feed(dump.as_bytes(), at);
-        let expected = (at + Duration::from_millis(120)).min(limit);
+        let expected = (at + Duration::from_millis(200)).min(limit);
         assert_eq!(harness.host.panes[&pane].replay.unwrap().until, expected);
         assert!(harness.holding());
         assert_eq!(frames(&harness.pump(&[actor])[0]), 0);
     }
+
+    assert!(harness.host.panes[&pane].engine.history().count() > 0);
+    assert_eq!(
+        harness.host.panes[&pane].staged.as_ref().unwrap().history(),
+        0
+    );
 
     harness.feed(dump.as_bytes(), limit);
     assert!(!harness.holding());

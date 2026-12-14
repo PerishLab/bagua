@@ -136,7 +136,7 @@ impl Pane {
             return Ok(());
         }
         let started = Instant::now();
-        let snapshot = self.engine.snapshot();
+        let snapshot = self.engine.frame();
         let patch = self.delta(&snapshot);
         let full = patch.is_none().then(|| self.screen(&snapshot));
         telemetry
@@ -195,7 +195,7 @@ impl Pane {
             return Ok((revision, Arc::clone(screen)));
         }
         let started = Instant::now();
-        let state = self.screen(&self.engine.snapshot());
+        let state = self.screen(&self.engine.frame());
         telemetry
             .terminal
             .snapshot

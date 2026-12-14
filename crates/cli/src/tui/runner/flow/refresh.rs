@@ -10,7 +10,7 @@ pub(in crate::tui::runner) const FRAME: Duration = Duration::from_millis(16);
 pub(in crate::tui::runner) const SETTLE: Duration = Duration::from_millis(40);
 pub(in crate::tui::runner) const VERTICAL: Duration = Duration::from_millis(55);
 const EARLY: Duration = Duration::from_millis(8);
-const PRIORITY: Duration = FRAME.saturating_mul(2);
+const PRIORITY: Duration = Duration::from_millis(120);
 
 pub(in crate::tui::runner) fn settle(vertical: bool) -> Duration {
     if vertical { VERTICAL } else { SETTLE }
@@ -254,12 +254,16 @@ mod tests {
         paint.paint(&app, size, time(51));
         paint.paint(&app, size, time(67));
         update(&mut paint, &mut app, 77, 5);
-        assert_eq!(delay(&paint, &app, 77), 6);
-        paint.input(pane, time(78));
-        update(&mut paint, &mut app, 78, 6);
-        assert_eq!(delay(&paint, &app, 78), 0);
+        assert_eq!(delay(&paint, &app, 77), 0);
+        paint.paint(&app, size, time(77));
+        paint.paint(&app, size, time(155));
+        update(&mut paint, &mut app, 165, 6);
+        assert_eq!(delay(&paint, &app, 165), 6);
+        paint.input(pane, time(166));
+        update(&mut paint, &mut app, 166, 7);
+        assert_eq!(delay(&paint, &app, 166), 0);
         paint.cancel();
-        assert_eq!(delay(&paint, &app, 78), 5);
+        assert_eq!(delay(&paint, &app, 166), 5);
     }
 
     #[test]
