@@ -2,10 +2,9 @@ mod account;
 mod session;
 mod task;
 
-use std::{io, os::windows::process::CommandExt, path::Path, process::Command, time::Instant};
-use windows_sys::Win32::System::Threading::{
-    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS,
-};
+use bagua::keeper::windows::{self, Mode, Process};
+use std::{io, os::windows::io::AsHandle, path::Path, process::Command, time::Instant};
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GENERIC_READ, GENERIC_WRITE};
 
 pub(super) fn activate(command: &Command, path: &Path) -> io::Result<Option<Instant>> {
     let caller = session::current()?;
@@ -19,9 +18,17 @@ pub(super) fn activate(command: &Command, path: &Path) -> io::Result<Option<Inst
     task::activate(command, path, &account.qualified()).map(Some)
 }
 
-pub(super) fn configure(command: &mut Command, path: &Path) {
+pub(super) fn spawn(command: &Command, path: &Path) -> io::Result<Process> {
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
-    command.current_dir(directory).creation_flags(
-        CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
-    );
+    let input = windows::null(GENERIC_READ)?;
+    let output = windows::null(GENERIC_WRITE)?;
+    windows::spawn(command, directory, [input.as_handle(), output.as_handle()], Mode::Host)
+        .map_err(|error| {
+            if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+                return io::Error::new(error.kind(), format!(
+                    "persistent host startup denied; check executable access and whether the Windows job permits breakaway: {error}"
+                ));
+            }
+            error
+        })
 }

@@ -3,7 +3,7 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 use workspace::Id;
 
@@ -36,16 +36,12 @@ pub(super) fn start(
         .arg("--pane")
         .arg(pane.value().to_string())
         .arg("--stamp")
-        .arg(&stamp)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    configure(&mut command, &dir);
-    let mut child = command.spawn().map_err(native)?;
+        .arg(&stamp);
     let payload = serde_json::to_vec(launch).map_err(native)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(&payload).map_err(native)?;
-    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let mut child = spawn(&mut command, &payload).map_err(native)?;
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let child = spawn(&command, &dir, &payload).map_err(native)?;
     let (notify, exit) = std::sync::mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("bagua-keeper-reap".into())
@@ -78,20 +74,67 @@ fn directory(socket: &Path) -> io::Result<PathBuf> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn configure(command: &mut Command, dir: &Path) {
-    let _ = dir;
-    command.current_dir("/");
+fn spawn(command: &mut Command, payload: &[u8]) -> io::Result<std::process::Child> {
+    use std::process::Stdio;
+    let mut child = command
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(payload)?;
+    }
+    Ok(child)
 }
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-fn configure(command: &mut Command, dir: &Path) {
-    use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::{
-        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS,
+fn spawn(command: &Command, dir: &Path, payload: &[u8]) -> io::Result<super::windows::Process> {
+    use super::windows::{self, Mode};
+    use std::os::windows::io::AsHandle;
+    use windows_sys::Win32::Foundation::GENERIC_WRITE;
+
+    let (input, writer) = pipe()?;
+    let output = windows::null(GENERIC_WRITE)?;
+    let child = windows::spawn(
+        command,
+        dir,
+        [input.as_handle(), output.as_handle()],
+        Mode::Keeper,
+    )?;
+    drop((input, output));
+    fs::File::from(writer).write_all(payload)?;
+    Ok(child)
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn pipe() -> io::Result<(
+    std::os::windows::io::OwnedHandle,
+    std::os::windows::io::OwnedHandle,
+)> {
+    use std::{
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        ptr,
     };
-    command
-        .current_dir(dir)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    use windows_sys::Win32::{
+        Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation},
+        System::Pipes::CreatePipe,
+    };
+
+    let (mut input, mut writer) = (ptr::null_mut(), ptr::null_mut());
+    if unsafe { CreatePipe(&mut input, &mut writer, &super::windows::security(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let (input, writer) = unsafe {
+        (
+            OwnedHandle::from_raw_handle(input),
+            OwnedHandle::from_raw_handle(writer),
+        )
+    };
+    if unsafe { SetHandleInformation(writer.as_raw_handle(), HANDLE_FLAG_INHERIT, 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((input, writer))
 }
 
 fn nonce() -> [u8; 16] {
