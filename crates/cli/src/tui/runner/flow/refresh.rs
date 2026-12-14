@@ -53,13 +53,14 @@ impl Priority {
             Message::Screen { pane, state } if *pane == self.pane => state.revision,
             Message::Patch { pane, state } if *pane == self.pane => {
                 let current = app.screen(*pane)?;
-                if self.revision.is_none()
-                    && current.cursor.position == state.cursor.position
-                    && !state
+                let software =
+                    !current.cursor.visible && !state.cursor.visible && !state.rows.is_empty();
+                let cursor = current.cursor.position != state.cursor.position
+                    || state
                         .rows
                         .iter()
-                        .any(|span| span.row == state.cursor.position.y)
-                {
+                        .any(|span| span.row == state.cursor.position.y);
+                if self.revision.is_none() && !software && !cursor {
                     return None;
                 }
                 state.revision
@@ -264,6 +265,25 @@ mod tests {
         assert_eq!(delay(&paint, &app, 166), 0);
         paint.cancel();
         assert_eq!(delay(&paint, &app, 166), 5);
+        patch.cursor.visible = false;
+        let mut hidden = app.screen(pane).unwrap().clone();
+        hidden.cursor.visible = false;
+        hidden.revision = patch.base;
+        app.accept(Message::Screen {
+            pane,
+            state: hidden,
+        })
+        .unwrap();
+        patch.rows = vec![protocol::wire::Span {
+            row: 10,
+            start: 0,
+            cells: vec![terminal::Cell::default()],
+        }];
+        paint.input(pane, time(175));
+        paint
+            .accept(&mut app, Message::Patch { pane, state: patch }, time(176))
+            .unwrap();
+        assert_eq!(delay(&paint, &app, 176), 0);
     }
 
     #[test]

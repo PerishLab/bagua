@@ -198,7 +198,11 @@ impl Runner {
             if self.size == (0, 0) {
                 self.viewport(terminal.size()?);
                 self.resized = None;
-                self.report()?;
+                if self.app.deferring() {
+                    self.deferred = true;
+                } else {
+                    self.report()?;
+                }
             } else if resized {
                 self.resize(terminal.size()?);
             }
