@@ -165,6 +165,57 @@ fn ime() {
 }
 
 #[test]
+fn projected() {
+    let (mut runner, _, _) = setup();
+    let pane = runner.app.focus().unwrap();
+    let decor = runner.config.decor().status.rows();
+    let mut engine = terminal::Engine::new(terminal::Extent::new(80, 24).unwrap(), 0).unwrap();
+    engine.feed(b"prompt> ").unwrap();
+    runner
+        .receive(Message::Screen {
+            pane,
+            state: protocol::wire::Screen::from(&engine.frame()),
+        })
+        .unwrap();
+
+    runner.event(Event::Resize(80, 18)).unwrap();
+    assert!(runner.app.deferring());
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
+    runner.sizing().unwrap();
+    assert!(runner.queue.is_empty());
+
+    runner.event(Event::Resize(80, 24 + decor)).unwrap();
+    assert!(!runner.app.deferring());
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
+    runner.sizing().unwrap();
+    assert!(runner.queue.is_empty());
+
+    runner.event(Event::Resize(80, 18)).unwrap();
+    assert!(runner.app.deferring());
+    runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
+    runner.sizing().unwrap();
+    assert!(runner.queue.is_empty());
+
+    engine.feed(b"\x1b[?1049h").unwrap();
+    runner
+        .receive(Message::Screen {
+            pane,
+            state: protocol::wire::Screen::from(&engine.frame()),
+        })
+        .unwrap();
+    assert!(!runner.app.deferring());
+    runner.sizing().unwrap();
+    assert_eq!(runner.queue.len(), 1);
+    assert_eq!(
+        runner.queue[0].command,
+        Command::Workspace(Operation::Resize {
+            session: runner.app.target(),
+            geometry: runner.app.geometry(),
+        })
+    );
+}
+
+#[test]
 fn order() {
     let (mut runner, mut wire, _) = setup();
     let first = split(workspace::Axis::Columns);

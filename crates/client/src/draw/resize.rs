@@ -7,6 +7,20 @@ impl App {
         self.projection().is_some()
     }
 
+    pub fn deferring(&self) -> bool {
+        let Some(place) = self.projection() else {
+            return false;
+        };
+        let Some(session) = self.session() else {
+            return false;
+        };
+        if self.geometry().rows() >= session.geometry().rows() {
+            return false;
+        }
+        self.screen(place.pane)
+            .is_some_and(|screen| !screen.modes.alternate)
+    }
+
     pub(crate) fn projection(&self) -> Option<Placement> {
         let session = self.session()?;
         let geometry = self.geometry();

@@ -203,6 +203,7 @@ fn footer() {
 
     app.resize(Extent::new(56, 27).unwrap());
     assert!(app.projecting());
+    assert!(app.deferring());
     let projected = app.paint().unwrap();
     let inset = app.decor.status.inset();
     assert_eq!(
