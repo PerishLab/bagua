@@ -13,7 +13,7 @@ impl App {
             self.steer(event)?;
             return Ok(Vec::new());
         }
-        if !self.mouse.enabled || self.projection().is_some() {
+        if !self.mouse.enabled {
             self.cancel();
             return Ok(Vec::new());
         }
@@ -35,6 +35,10 @@ impl App {
             if self.decor.status.inset() == 0 {
                 return Ok(self.tab(event, event.row - self.viewport.height()));
             }
+            return Ok(Vec::new());
+        }
+        if self.projection().is_some() {
+            self.cancel();
             return Ok(Vec::new());
         }
         let point = Point {
