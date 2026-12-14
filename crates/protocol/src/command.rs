@@ -61,6 +61,7 @@ pub enum Command {
         read: crate::wire::Read,
     },
     Shutdown,
+    Reap,
     Subscribe {
         target: workspace::Target,
         after: Option<terminal::Revision>,

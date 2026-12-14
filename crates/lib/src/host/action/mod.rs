@@ -1,6 +1,7 @@
 pub(super) mod launch;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) mod mount;
+mod orphans;
 mod shell;
 #[cfg(test)]
 mod tests;
@@ -53,6 +54,7 @@ impl Host {
                 self.complete(actor, id, Ok(()))
             }
             Command::Shutdown => self.shutdown(actor, id),
+            Command::Reap => self.purge(actor, id),
         }
     }
 
@@ -157,6 +159,7 @@ impl Host {
             isolated: self.isolated,
             telemetry: Some(Box::new(self.telemetry())),
             transitions: self.transitions(),
+            orphans: self.orphans().len() as u32,
         };
         self.reply(actor, request, Ok(Status::Admitted))?;
         self.deliver(actor, Message::Status { request, state })?;

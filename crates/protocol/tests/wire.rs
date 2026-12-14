@@ -87,12 +87,10 @@ fn diagnostics() {
     let mut state: wire::Diagnostics = serde_json::from_value(value.clone()).unwrap();
     assert!(!state.isolated);
     assert_eq!(state.telemetry, None);
-    assert!(
-        serde_json::to_value(&state)
-            .unwrap()
-            .get("telemetry")
-            .is_none()
-    );
+    assert_eq!(state.orphans, 0);
+    let encoded = serde_json::to_value(&state).unwrap();
+    assert!(encoded.get("telemetry").is_none());
+    assert!(encoded.get("orphans").is_none());
     state.isolated = true;
     state.telemetry = Some(
         serde_json::from_value(serde_json::json!({
@@ -280,6 +278,7 @@ fn envelopes() {
         Request::new(Command::Capabilities),
         Request::new(Command::Status),
         Request::new(Command::Shutdown),
+        Request::new(Command::Reap),
     ];
     for item in requests {
         let frame = wire::encode(&item, wire::REQUEST).unwrap();
