@@ -36,7 +36,7 @@ client 断开或崩溃不得关闭持久 host 或其应用进程。host 退出�
 
 加入永不取得控制。观察者 viewport 报告只更新本连接状态。取得与转移在改变自动几何前必须校验接收方 viewport。显式固定取得可从对现有 layout 过小的 viewport 回收控制。layout 使用 1 个分隔单元格、每 pane 最少 2 列 1 行；比例、上限与失败原子性属 workspace 模型。
 
-每个 session 恰好一个 control client。其余连接观察，且不得隐式取得控制。显式接管比较期望的当前所有者，校验已加入的接收方与 viewport，再原子改控制并移除被挤出的成员。模型应用前失败则保留旧 controller。被挤出的交互 client 离开并恢复 TTY；不得随之退役 host 或应用。未知已应用结果沿用既有 no-replay。普通占用 entry 提供 Take / Observe / Cancel；`--take` 显式，`--observe` 永不请求控制。转移显式；所有者断开释放控制。自动几何来自 control client；观察者有独立 viewport。固定几何必须显式。header 偏好单独不授予权威；controller 经显式操作采纳，观察者跟随实际 session inset。观察者偏好不授予几何权威。本地拖选不授予控制。键盘绑定是有界 client 偏好，不是程序执行或控制权威。原生 PTY foreground context 是观察，不是 workspace 权威，也不是检查任意进程的许可。
+每个 session 恰好一个 control client。其余连接观察，且不得隐式取得控制。对称窗格锁让 controller 当前焦点 pane 对外来 `--manage` 管理方 Quick-Fail `Busy`；显式 `Lease` 带单调 fencing `generation`，连接断开释放无截止租约，TTL 由 host `tick` 到期回收。`bagua --manage <session> [--lease <generation>]`、`bagua lock <pane> [--ttl <secs>]` 与 `bagua unlock <pane> [--force]` 是非阻塞失败；仅 controller 可用 `--force` 解除他人租约，普通观察者仍只读。显式接管比较期望的当前所有者，校验已加入的接收方与 viewport，再原子改控制并移除被挤出的成员。模型应用前失败则保留旧 controller。被挤出的交互 client 离开并恢复 TTY；不得随之退役 host 或应用。未知已应用结果沿用既有 no-replay。普通占用 entry 提供 Take / Observe / Cancel；`--take` 显式，`--observe` 永不请求控制。转移显式；所有者断开释放控制。自动几何来自 control client；观察者有独立 viewport。固定几何必须显式。header 偏好单独不授予权威；controller 经显式操作采纳，观察者跟随实际 session inset。观察者偏好不授予几何权威。本地拖选不授予控制。键盘绑定是有界 client 偏好，不是程序执行或控制权威。原生 PTY foreground context 是观察，不是 workspace 权威，也不是检查任意进程的许可。
 
 ### 协议、事件与订阅
 

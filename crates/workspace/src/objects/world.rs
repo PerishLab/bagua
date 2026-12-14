@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 pub struct World {
     pub(crate) sessions: BTreeMap<Id, Session>,
     pub(crate) revision: u64,
+    pub(crate) fencing: u64,
     next: u64,
 }
 
@@ -13,6 +14,7 @@ impl Default for World {
         Self {
             sessions: BTreeMap::new(),
             revision: 0,
+            fencing: 0,
             next: 1,
         }
     }
@@ -112,9 +114,28 @@ impl World {
         Ok(revision)
     }
 
-    pub fn input(&self, actor: Id, pane: Id) -> Result<(), Failure> {
+    pub fn permit(&self, actor: Id, pane: Id) -> Result<bool, Failure> {
         let (session, _) = self.location(Target::Pane(pane))?;
-        self.sessions[&session].require(actor)?;
+        let owned = &self.sessions[&session];
+        let (controller, token) = owned.acting(actor)?;
+        if !controller && owned.focused() == Some(pane) {
+            return Err(Failure::Busy);
+        }
+        let pane = self.pane(pane).ok_or(Failure::Missing)?;
+        match pane.lease() {
+            Some(lease) => {
+                if lease.holder != actor && token != Some(lease.generation) {
+                    return Err(Failure::Busy);
+                }
+            }
+            None if token.is_some() => return Err(Failure::Busy),
+            None => {}
+        }
+        Ok(controller)
+    }
+
+    pub fn input(&self, actor: Id, pane: Id) -> Result<(), Failure> {
+        self.permit(actor, pane)?;
         if self.pane(pane).unwrap().state() != State::Running {
             return Err(Failure::State);
         }
@@ -136,7 +157,22 @@ impl World {
             .filter(|s| s.viewport(actor).is_some())
             .map(Session::id)
             .collect::<Vec<_>>();
-        if affected.is_empty() {
+        let mut released = false;
+        let panes = self
+            .sessions
+            .values_mut()
+            .flat_map(|session| session.windows.values_mut())
+            .flat_map(|window| window.panes.values_mut());
+        for pane in panes {
+            if pane
+                .lease()
+                .is_some_and(|lease| lease.holder == actor && lease.expires.is_none())
+            {
+                pane.bind(None);
+                released = true;
+            }
+        }
+        if affected.is_empty() && !released {
             return Ok(affected);
         }
         let revision = self.advance()?;
@@ -145,6 +181,29 @@ impl World {
         }
         self.revision = revision;
         Ok(affected)
+    }
+
+    pub fn expire(&mut self, now: u64) -> Result<bool, Failure> {
+        let mut expired = false;
+        let panes = self
+            .sessions
+            .values_mut()
+            .flat_map(|session| session.windows.values_mut())
+            .flat_map(|window| window.panes.values_mut());
+        for pane in panes {
+            if pane
+                .lease()
+                .is_some_and(|lease| lease.expires.is_some_and(|deadline| deadline <= now))
+            {
+                pane.bind(None);
+                expired = true;
+            }
+        }
+        if !expired {
+            return Ok(false);
+        }
+        self.revision = self.advance()?;
+        Ok(true)
     }
 
     pub fn location(&self, target: Target) -> Result<(Id, Option<Id>), Failure> {

@@ -1,4 +1,4 @@
-use crate::{Failure, Id};
+use crate::{Failure, Id, Lease};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -12,6 +12,8 @@ pub enum State {
 pub struct Pane {
     id: Id,
     state: State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lease: Option<Lease>,
 }
 
 impl Pane {
@@ -19,6 +21,7 @@ impl Pane {
         Self {
             id,
             state: State::Pending,
+            lease: None,
         }
     }
 
@@ -28,6 +31,14 @@ impl Pane {
 
     pub fn state(&self) -> State {
         self.state
+    }
+
+    pub fn lease(&self) -> Option<Lease> {
+        self.lease
+    }
+
+    pub(crate) fn bind(&mut self, lease: Option<Lease>) {
+        self.lease = lease;
     }
 
     pub(crate) fn observe(&mut self, state: State) -> Result<(), Failure> {

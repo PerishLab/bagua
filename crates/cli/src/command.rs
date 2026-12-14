@@ -101,6 +101,23 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
             },
         },
         Action::Focus { pane } => Operation::Focus(Command::identity(*pane)?),
+        Action::Lock { pane, ttl } => {
+            if ttl.is_some_and(|secs| !(1..=3600).contains(&secs)) {
+                return Err(Failure::Payload);
+            }
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            Operation::Lock {
+                pane: Command::identity(*pane)?,
+                expires: ttl.map(|secs| now.saturating_add(secs.saturating_mul(1000))),
+            }
+        }
+        Action::Unlock { pane, force } => Operation::Unlock {
+            pane: Command::identity(*pane)?,
+            force: *force,
+        },
         Action::Close { kind, id } => Operation::Close(target(*kind, *id)?),
         Action::Resize { session, size } => Operation::Resize {
             session: Command::identity(*session)?,

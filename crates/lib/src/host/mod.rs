@@ -170,7 +170,9 @@ impl Host {
         if self.clients.remove(&id).is_some() {
             self.emit(Event::Disconnect(id));
         }
+        let revision = self.world.revision();
         self.world.disconnect(id)?;
+        self.publishing |= self.world.revision() != revision;
         Ok(())
     }
 
@@ -192,6 +194,13 @@ impl Host {
 
     pub fn tick(&mut self) -> Result<(), Failure> {
         let started = std::time::Instant::now();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        if self.world.expire(now)? {
+            self.publishing = true;
+        }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         self.refresh()?;
         self.launches()?;

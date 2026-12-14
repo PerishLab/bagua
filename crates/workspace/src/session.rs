@@ -15,6 +15,8 @@ pub struct Session {
     edge: crate::Edge,
     #[serde(skip)]
     pub(crate) origin: Option<String>,
+    #[serde(skip)]
+    delegates: BTreeMap<Id, Option<u64>>,
 }
 
 impl Session {
@@ -30,6 +32,7 @@ impl Session {
             header: false,
             edge: crate::Edge::Top,
             origin: None,
+            delegates: BTreeMap::new(),
         }
     }
 
@@ -50,6 +53,7 @@ impl Session {
             header: saved.header,
             edge: saved.edge,
             origin: saved.origin.clone(),
+            delegates: BTreeMap::new(),
         }
     }
 
@@ -130,6 +134,37 @@ impl Session {
         Ok(())
     }
 
+    pub fn manage(
+        &mut self,
+        client: Id,
+        viewport: Geometry,
+        lease: Option<u64>,
+    ) -> Result<(), Failure> {
+        self.join(client, viewport)?;
+        self.delegates.insert(client, lease);
+        Ok(())
+    }
+
+    pub fn focused(&self) -> Option<Id> {
+        if self.control.owner().is_some() {
+            self.selected
+                .and_then(|window| self.windows.get(&window))
+                .map(Window::focus)
+        } else {
+            None
+        }
+    }
+
+    pub fn acting(&self, actor: Id) -> Result<(bool, Option<u64>), Failure> {
+        if self.control.owner() == Some(actor) {
+            Ok((true, None))
+        } else if let Some(&token) = self.delegates.get(&actor) {
+            Ok((false, token))
+        } else {
+            Err(Failure::Observer)
+        }
+    }
+
     pub fn acquire(&mut self, client: Id) -> Result<(), Failure> {
         let viewport = self.viewport(client).ok_or(Failure::Missing)?;
         self.preview(viewport)?;
@@ -185,6 +220,7 @@ impl Session {
 
     pub fn detach(&mut self, client: Id) {
         self.clients.remove(&client);
+        self.delegates.remove(&client);
         self.control.release(client);
     }
 

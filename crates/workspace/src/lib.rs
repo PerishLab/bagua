@@ -7,7 +7,7 @@ mod names;
 mod objects;
 mod session;
 
-pub use control::{Control, Failure};
+pub use control::{Control, Failure, Lease};
 pub use geometry::{Canvas, Edge, Geometry, Sizing};
 pub use identity::{Id, Target};
 pub use manifest::{FORMAT, Keeper, Leaf, Manifest, Panel, Plan, Saved};

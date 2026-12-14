@@ -27,6 +27,20 @@ pub(crate) struct Options {
     pub take: bool,
     #[arg(long, global = true, conflicts_with_all = ["take", "control", "observer"])]
     pub observe: bool,
+    #[arg(
+        long,
+        global = true,
+        conflicts_with_all = ["control", "observer", "take", "observe"],
+        help = "Join as an external manager for non-focused resources"
+    )]
+    pub manage: Option<u64>,
+    #[arg(
+        long,
+        global = true,
+        requires = "manage",
+        help = "Present an active pane lease fencing generation"
+    )]
+    pub lease: Option<u64>,
     #[arg(long = "allow-host-drift", global = true, conflicts_with = "strict")]
     pub drift: bool,
     #[arg(long = "strict-image", global = true)]
@@ -203,6 +217,21 @@ pub(crate) enum Action {
     },
     #[command(about = "Select a pane and its window")]
     Focus { pane: u64 },
+    #[command(about = "Acquire an exclusive lease on a pane")]
+    Lock {
+        pane: u64,
+        #[arg(
+            long,
+            help = "Lease duration in seconds (1..=3600); omitted binds to connection"
+        )]
+        ttl: Option<u64>,
+    },
+    #[command(about = "Release an exclusive lease on a pane")]
+    Unlock {
+        pane: u64,
+        #[arg(long, help = "Force-revoke another holder's lease (controller only)")]
+        force: bool,
+    },
     #[command(about = "Rename an exact session or window without changing its identity")]
     Rename {
         #[arg(value_enum)]

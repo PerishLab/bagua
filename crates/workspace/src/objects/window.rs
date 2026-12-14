@@ -135,7 +135,6 @@ impl Window {
         tree.placements(geometry)?;
         self.tree = tree;
         self.panes.insert(next, Pane::new(next));
-        self.focus = next;
         Ok(())
     }
 

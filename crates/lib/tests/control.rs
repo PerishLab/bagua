@@ -214,3 +214,75 @@ fn subscription() {
         Ok(Status::Accepted(Intent::Unsubscribe(_)))
     ));
 }
+
+#[test]
+fn lease() {
+    let actor = Id::new(500).unwrap();
+    let delegate = Id::new(600).unwrap();
+    let geometry = Geometry::new(80, 24).unwrap();
+    let mut world = World::default();
+    let created = world.create(geometry).unwrap();
+    world
+        .apply(
+            actor,
+            Operation::Join {
+                session: created.session,
+                viewport: geometry,
+            },
+        )
+        .unwrap();
+    world
+        .apply(
+            actor,
+            Operation::Acquire {
+                session: created.session,
+                fixed: None,
+            },
+        )
+        .unwrap();
+    world.observe(created.pane, State::Running).unwrap();
+    world
+        .apply(
+            delegate,
+            Operation::Manage {
+                session: created.session,
+                viewport: geometry,
+                lease: None,
+            },
+        )
+        .unwrap();
+    let send = Request::identified(
+        40,
+        Command::Send {
+            pane: created.pane,
+            input: Input::Text("x".into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        bagua::evaluate(&mut world, delegate, send).result,
+        Err(Failure::Workspace(workspace::Failure::Busy))
+    );
+    let created = world
+        .apply(delegate, Operation::Window(created.session))
+        .unwrap();
+    let workspace::Outcome::Changed(change) = created else {
+        panic!();
+    };
+    let workspace::Target::Pane(idle) = change.created[1] else {
+        panic!();
+    };
+    world.observe(idle, State::Running).unwrap();
+    let send = Request::identified(
+        41,
+        Command::Send {
+            pane: idle,
+            input: Input::Text("x".into()),
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        bagua::evaluate(&mut world, delegate, send).result,
+        Ok(Status::Accepted(Intent::Input { .. }))
+    ));
+}

@@ -108,6 +108,8 @@ fn probe(spec: &Spec<'_>) -> Result<Option<Rejoined>, Error> {
         socket: None,
         control: None,
         session: None,
+        manage: None,
+        lease: None,
         request: 1,
         take: false,
         observe: true,
