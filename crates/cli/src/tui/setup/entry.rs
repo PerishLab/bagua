@@ -2,7 +2,7 @@ use super::{
     Action, Command, Display, Error, Failure, Geometry, Operation, Session, Target, choice,
 };
 use protocol::wire::Program;
-use workspace::{Id, State};
+use workspace::{Id, Sizing, Snapshot, State};
 
 pub(super) struct Entry<'a, 'b> {
     pub rpc: &'a mut Session,
@@ -32,10 +32,19 @@ impl Entry<'_, '_> {
             .unwrap_or(&self.config.workspace().name)
             .clone();
         let program = crate::config::launch(launch)?;
+        let entered = if !self.options.observe && !*fixed {
+            let snapshot = self
+                .rpc
+                .call(Command::Workspace(Operation::Read), false)?
+                .ok_or(Failure::Payload)?;
+            preserve(&snapshot, &name, viewport)
+        } else {
+            viewport
+        };
         let result = self.rpc.call(
             Command::Workspace(Operation::Enter(workspace::Entry {
                 name: name.clone(),
-                viewport,
+                viewport: entered,
                 create: !existing && !self.options.observe,
                 observe: self.options.observe,
                 fixed: *fixed,
@@ -118,8 +127,16 @@ impl Entry<'_, '_> {
             viewport.height().min(self.rpc.canvas.rows()),
         )
         .unwrap();
+        let joined = if take && !fixed {
+            preserve(&snapshot, name, viewport)
+        } else {
+            viewport
+        };
         self.rpc.call(
-            Command::Workspace(Operation::Join { session, viewport }),
+            Command::Workspace(Operation::Join {
+                session,
+                viewport: joined,
+            }),
             false,
         )?;
         if take {
@@ -193,4 +210,85 @@ fn start(
     };
     rpc.call(command, false)?;
     Ok(())
+}
+
+fn preserve(snapshot: &Snapshot, name: &str, viewport: Geometry) -> Geometry {
+    let Some(session) = snapshot.sessions().find(|session| session.name() == name) else {
+        return viewport;
+    };
+    if !matches!(session.sizing(), Sizing::Automatic(_))
+        || session.geometry().columns() != viewport.columns()
+        || session.geometry().rows() <= viewport.rows()
+    {
+        return viewport;
+    }
+    let Some(window) = session
+        .windows()
+        .find(|window| Some(window.id()) == session.selected())
+    else {
+        return viewport;
+    };
+    let mut canvas = session.canvas();
+    canvas.geometry = viewport;
+    if window
+        .placements(canvas)
+        .is_ok_and(|places| places.len() == 1)
+        && session
+            .windows()
+            .all(|other| other.id() == window.id() || other.placements(canvas).is_ok())
+    {
+        session.geometry()
+    } else {
+        viewport
+    }
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+    use workspace::{Axis, World};
+
+    #[test]
+    fn preserves() {
+        let actor = Id::new(100).unwrap();
+        let mut world = World::default();
+        let tall = Geometry::new(56, 47).unwrap();
+        let short = Geometry::new(56, 28).unwrap();
+        world
+            .apply(
+                actor,
+                Operation::Enter(workspace::Entry {
+                    name: "workspace".into(),
+                    viewport: tall,
+                    create: true,
+                    observe: false,
+                    fixed: false,
+                }),
+            )
+            .unwrap();
+        let snapshot = world.snapshot();
+        assert_eq!(preserve(&snapshot, "workspace", short), tall);
+        assert_eq!(preserve(&snapshot, "other", short), short);
+        assert_eq!(
+            preserve(&snapshot, "workspace", Geometry::new(60, 28).unwrap()),
+            Geometry::new(60, 28).unwrap()
+        );
+        assert_eq!(
+            preserve(&snapshot, "workspace", Geometry::new(56, 50).unwrap()),
+            Geometry::new(56, 50).unwrap()
+        );
+        world
+            .apply(
+                actor,
+                Operation::Split {
+                    pane: Id::new(3).unwrap(),
+                    split: workspace::Split {
+                        axis: Axis::Rows,
+                        ratio: workspace::Ratio::default(),
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(preserve(&world.snapshot(), "workspace", short), short);
+    }
 }
