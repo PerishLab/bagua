@@ -1,15 +1,19 @@
 use super::account::{Account, decode};
-use std::{io, ptr::null_mut, slice};
+use std::{io, mem::size_of_val, ptr::null_mut, slice};
 use windows_sys::Win32::{
     Globalization::{CSTR_EQUAL, CompareStringOrdinal},
     System::{
+        JobObjects::{
+            IsProcessInJob, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        },
         RemoteDesktop::{
             ProcessIdToSessionId, WTS_CONNECTSTATE_CLASS, WTS_CURRENT_SERVER_HANDLE,
             WTS_INFO_CLASS, WTS_SESSION_INFOW, WTSActive, WTSConnectState, WTSDisconnected,
             WTSDomainName, WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW,
             WTSUserName,
         },
-        Threading::GetCurrentProcessId,
+        Threading::{GetCurrentProcess, GetCurrentProcessId},
     },
 };
 
@@ -49,11 +53,35 @@ pub(super) fn current() -> io::Result<u32> {
     Ok(session)
 }
 
-pub(super) fn scheduled(caller: u32, account: &Account, sessions: Vec<Session>) -> bool {
-    caller == 0
-        && sessions
-            .iter()
-            .any(|session| eligible(session.number, session.state) && session.matches(account))
+pub(super) fn scheduled(account: &Account, sessions: Vec<Session>) -> bool {
+    sessions
+        .iter()
+        .any(|session| eligible(session.number, session.state) && session.matches(account))
+}
+
+pub(super) fn permits() -> io::Result<bool> {
+    let mut inside = 0;
+    if unsafe { IsProcessInJob(GetCurrentProcess(), null_mut(), &mut inside) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if inside == 0 {
+        return Ok(true);
+    }
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    let mut bytes = 0;
+    if unsafe {
+        QueryInformationJobObject(
+            null_mut(),
+            JobObjectExtendedLimitInformation,
+            (&raw mut limits).cast(),
+            size_of_val(&limits) as u32,
+            &mut bytes,
+        )
+    } == 0
+    {
+        return Ok(false);
+    }
+    Ok(limits.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_BREAKAWAY_OK != 0)
 }
 
 impl Session {
@@ -167,14 +195,12 @@ mod checks {
             state,
             account: account(domain, user),
         };
-        assert!(!scheduled(
-            1,
+        assert!(scheduled(
             &caller,
             vec![session(1, WTSActive, "Local", "Élodie")]
         ));
-        assert!(!scheduled(0, &caller, Vec::new()));
+        assert!(!scheduled(&caller, Vec::new()));
         assert!(!scheduled(
-            0,
             &caller,
             vec![
                 session(0, WTSActive, "Local", "Élodie"),
@@ -184,12 +210,10 @@ mod checks {
             ]
         ));
         assert!(scheduled(
-            0,
             &caller,
             vec![session(2, WTSActive, "LOCAL", "élodie")]
         ));
         assert!(scheduled(
-            0,
             &caller,
             vec![session(3, WTSDisconnected, "local", "ÉLODIE")]
         ));

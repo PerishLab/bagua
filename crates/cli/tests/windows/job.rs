@@ -93,12 +93,15 @@ fn lifetime() {
 }
 
 #[test]
-fn refusal() {
+fn blocked() {
     let home = tempfile::tempdir().unwrap();
     let size = Size::new(120, 30).unwrap();
     let socket = home.path().join("bagua/runtime/host.sock");
     let (_job, mut shell) = enter(home.path(), size, 0);
-    shell.until("permits breakaway");
-    assert_ne!(shell.finish(), 0);
-    assert!(!socket.exists());
+    shell.until("PS ");
+    shell.send(b"$saved = 421; Write-Output ($saved + 1)\r");
+    shell.until("422");
+    shell.send(b"\x07d");
+    assert_eq!(shell.finish(), 0);
+    peer::shutdown(&socket);
 }

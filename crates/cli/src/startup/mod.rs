@@ -127,7 +127,16 @@ pub(crate) fn start(
     }
     crate::observation::parent(&mut command, context.as_ref());
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    let child = windows::spawn(&command, path)?;
+    let child = match windows::spawn(&command, path) {
+        Ok(child) => child,
+        Err(error) if windows::denied(&error) => {
+            if let Some(deadline) = windows::schedule(&command, path)? {
+                return Ok(deadline);
+            }
+            return Err(windows::explain(error).into());
+        }
+        Err(error) => return Err(error.into()),
+    };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let mut child = {
         use std::process::Stdio;

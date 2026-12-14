@@ -44,6 +44,9 @@ struct Upgrader<'a> {
 
 impl Upgrader<'_> {
     fn execute(&self, options: Options) -> Result<(), Error> {
+        present(&self.invocation.executable)?;
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        super::windows::prepare()?;
         let connection = Connection::connect(&self.path)?;
         let (previous, handoff) = Session::drain(connection, self.args, options.restart)?;
         self.release(Duration::from_secs(5))?;
@@ -185,6 +188,19 @@ impl Upgrader<'_> {
     }
 }
 
+fn present(path: &Path) -> Result<(), Error> {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(()),
+        Ok(_) => Err(Error::endpoint(
+            "replacement executable is not a regular file; running host was not drained",
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Error::endpoint(
+            "replacement executable is missing; running host was not drained",
+        )),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn keepers(fresh: &Session) {
     match &fresh.restoration {
         Some(report) => {
@@ -198,5 +214,35 @@ fn keepers(fresh: &Session) {
             }
         }
         None => println!("Keeper restoration report unavailable"),
+    }
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+
+    #[test]
+    fn missing() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("bagua.exe");
+        let error = present(&path).unwrap_err();
+        assert!(error.message().contains("missing"));
+        assert!(error.message().contains("was not drained"));
+    }
+
+    #[test]
+    fn irregular() {
+        let root = tempfile::tempdir().unwrap();
+        let error = present(root.path()).unwrap_err();
+        assert!(error.message().contains("regular file"));
+        assert!(error.message().contains("was not drained"));
+    }
+
+    #[test]
+    fn regular() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("bagua.exe");
+        std::fs::write(&path, []).unwrap();
+        present(&path).unwrap();
     }
 }
