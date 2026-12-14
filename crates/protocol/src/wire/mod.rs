@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub use telemetry::{Engine, Histogram, Ipc, Loop, Pty, Telemetry, Transition};
 pub use upgrade::{
-    Continuity, Diagnostics, Lifecycle, Policy, Restoration, Restored, SCHEMA, Upgrade, Witness,
+    Continuity, Diagnostics, Lifecycle, Policy, Reaped, Restoration, Restored, SCHEMA, Upgrade,
+    Witness,
 };
 use workspace::Id;
 
@@ -118,4 +119,8 @@ pub enum Message {
         state: Patch,
     },
     Event(crate::Event),
+    Reaped {
+        request: u64,
+        summary: Reaped,
+    },
 }

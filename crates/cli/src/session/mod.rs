@@ -278,6 +278,15 @@ impl Session {
     }
 
     fn print(&self, message: &Message) -> Result<(), Error> {
+        if !self.json
+            && let Message::Reaped { request, summary } = message
+        {
+            println!(
+                "reaped request={request} terminated={} removed={} failed={}",
+                summary.terminated, summary.removed, summary.failed
+            );
+            return Ok(());
+        }
         let output = if self.json {
             serde_json::to_string(message)
         } else {

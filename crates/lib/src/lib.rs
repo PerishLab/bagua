@@ -27,6 +27,7 @@ pub fn dispatch(request: Request) -> Result<Profile, Failure> {
         | Command::Describe(_)
         | Command::History { .. }
         | Command::Shutdown
+        | Command::Reap
         | Command::Workspace(_)
         | Command::Send { .. }
         | Command::Subscribe { .. }
@@ -63,7 +64,8 @@ fn apply(
         | Command::Inspect(_)
         | Command::Describe(_)
         | Command::History { .. }
-        | Command::Shutdown => Err(Failure::Unavailable),
+        | Command::Shutdown
+        | Command::Reap => Err(Failure::Unavailable),
         Command::Subscribe { target, after } => {
             world.watch(actor, target)?;
             Ok(Status::Accepted(Intent::Subscribe { target, after }))

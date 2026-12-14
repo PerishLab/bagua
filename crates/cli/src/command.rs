@@ -23,6 +23,7 @@ pub(crate) fn parse(action: &Action) -> Result<Command, Failure> {
         Action::Mount(mount) => return mount.command(),
         Action::Status => return Ok(Command::Status),
         Action::Shutdown => return Ok(Command::Shutdown),
+        Action::Reap => return Ok(Command::Reap),
         Action::Inspect { pane, .. } => return Ok(Command::Inspect(Command::identity(*pane)?)),
         Action::Start {
             pane,

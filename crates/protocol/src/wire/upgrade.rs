@@ -70,6 +70,20 @@ pub struct Diagnostics {
     pub telemetry: Option<Box<Telemetry>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<Transition>,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub orphans: u32,
+}
+
+fn zero(value: &u32) -> bool {
+    *value == 0
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reaped {
+    pub terminated: u32,
+    pub removed: u32,
+    pub failed: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

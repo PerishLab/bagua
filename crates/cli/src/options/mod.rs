@@ -239,6 +239,8 @@ pub(crate) enum Action {
     },
     #[command(about = "Read host diagnostics")]
     Status,
+    #[command(about = "Terminate unowned orphan keepers and remove stale keeper sockets")]
+    Reap,
     #[command(about = "Upgrade or warmly restart the running host")]
     Upgrade {
         #[arg(
