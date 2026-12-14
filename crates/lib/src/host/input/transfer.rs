@@ -55,6 +55,10 @@ impl Pane {
     }
 
     pub(super) fn respond(&mut self, metrics: &mut protocol::wire::Pty) {
+        if self.exit.is_some() || self.eof || self.retiring {
+            self.replies.clear();
+            return;
+        }
         if self.writing == Some(Source::Input) {
             return;
         }
@@ -74,13 +78,51 @@ impl Pane {
             }
             Ok(Transfer::Pending) => self.writing = Some(Source::Reply),
             other => {
-                self.fault = Some(match other {
-                    Err(error) => error,
-                    _ => Failure::Native.into(),
-                });
-                self.reported = false;
                 self.replies.clear();
+                let status = process.status();
+                if status.exit.is_some() || !status.io || status.closing {
+                    self.writing = Some(Source::Reply);
+                } else {
+                    self.fault = Some(match other {
+                        Err(error) => error,
+                        _ => Failure::Native.into(),
+                    });
+                    self.reported = false;
+                }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pane, Source};
+
+    #[test]
+    fn discard() {
+        for (exited, eof, retiring) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let mut pane =
+                Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
+            pane.exit = exited.then_some(pty::Exit {
+                code: Some(0),
+                signal: None,
+            });
+            pane.eof = eof;
+            pane.retiring = retiring;
+            pane.writing = Some(Source::Reply);
+            pane.replies.extend(b"late reply");
+            let mut metrics = protocol::wire::Pty::default();
+
+            pane.respond(&mut metrics);
+
+            assert!(pane.replies.is_empty());
+            assert!(pane.fault.is_none());
+            assert!(pane.writing == Some(Source::Reply));
+            assert_eq!(metrics.tx, 0);
         }
     }
 }
