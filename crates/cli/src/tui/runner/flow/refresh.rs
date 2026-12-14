@@ -9,6 +9,7 @@ use workspace::Id;
 pub(in crate::tui::runner) const FRAME: Duration = Duration::from_millis(16);
 pub(in crate::tui::runner) const SETTLE: Duration = Duration::from_millis(40);
 pub(in crate::tui::runner) const VERTICAL: Duration = Duration::from_millis(55);
+const EARLY: Duration = Duration::from_millis(8);
 const PRIORITY: Duration = FRAME.saturating_mul(2);
 
 pub(in crate::tui::runner) fn settle(vertical: bool) -> Duration {
@@ -90,16 +91,16 @@ impl Presentation {
     }
 
     pub(in crate::tui::runner) fn input(&mut self, pane: Id, now: Instant) {
-        if self
-            .priority
-            .as_ref()
-            .is_none_or(|slot| slot.pane != pane || now >= slot.until)
-        {
-            self.priority = Some(Priority {
-                pane,
-                until: now + PRIORITY,
-                revision: None,
-            });
+        let until = now + PRIORITY;
+        match &mut self.priority {
+            Some(slot) if slot.pane == pane && now < slot.until => slot.until = until,
+            slot => {
+                *slot = Some(Priority {
+                    pane,
+                    until,
+                    revision: None,
+                });
+            }
         }
     }
 
@@ -130,15 +131,13 @@ impl Presentation {
     }
 
     pub(in crate::tui::runner) fn paint(&mut self, app: &App, size: (u16, u16), now: Instant) {
-        if self
-            .priority
-            .as_ref()
-            .is_some_and(|slot| now < slot.until && slot.visible(app))
-        {
-            if now < self.at + FRAME && self.advance(app, now) == Some(Duration::ZERO) {
+        let early = now < self.at + FRAME && self.advance(app, now) == Some(Duration::ZERO);
+        let slot = self.priority.as_mut();
+        if let Some(slot) = slot.filter(|slot| now < slot.until && slot.visible(app)) {
+            if early {
                 self.early = Some(now);
             }
-            self.cancel();
+            slot.revision = None;
         }
         self.at = now;
         self.size = size;
@@ -146,7 +145,7 @@ impl Presentation {
 
     fn advance(&self, app: &App, now: Instant) -> Option<Duration> {
         let slot = self.priority.as_ref()?;
-        let at = self.early.map_or(now, |at| (at + FRAME).max(now));
+        let at = self.early.map_or(now, |at| (at + EARLY).max(now));
         (at < slot.until && slot.visible(app)).then_some(at.saturating_duration_since(now))
     }
 
@@ -191,6 +190,77 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::wire::{Patch, Screen};
+    use terminal::{Engine, Extent};
+    use workspace::{Entry, Geometry, Operation, World};
+    #[test]
+    fn echo() {
+        let size = (80, 24);
+        let actor = Id::new(100).unwrap();
+        let extent = Extent::new(size.0, size.1).unwrap();
+        let mut world = World::default();
+        let entry = Entry {
+            name: "workspace".into(),
+            viewport: Geometry::new(size.0, size.1).unwrap(),
+            create: true,
+            observe: false,
+            fixed: false,
+        };
+        world.apply(actor, Operation::Enter(entry)).unwrap();
+        let mut app = App::new(actor, Id::new(1).unwrap(), extent);
+        app.catalog(world.snapshot()).unwrap();
+        let state = Screen::from(&Engine::new(extent, 64).unwrap().snapshot());
+        let pane = app.focus().unwrap();
+        let mut patch = Patch {
+            bytes: 1,
+            unsupported: 0,
+            bells: 0,
+            base: state.revision,
+            revision: Revision::new(1),
+            extent,
+            cursor: state.cursor,
+            modes: state.modes,
+            wrapped: state.wrapped.clone(),
+            rows: Vec::new(),
+        };
+        app.accept(Message::Screen { pane, state }).unwrap();
+        let start = Instant::now();
+        let time = |millis| start + Duration::from_millis(millis);
+        let mut paint = Presentation::new(start);
+        let mut update = |paint: &mut Presentation, app: &mut App, millis, revision| {
+            patch.cursor.position.x += 1;
+            let state = patch.clone();
+            patch.base = patch.revision;
+            patch.revision = Revision::new(revision);
+            paint
+                .accept(app, Message::Patch { pane, state }, time(millis))
+                .unwrap();
+        };
+        let delay = |paint: &Presentation, app: &App, millis| {
+            paint.delay(app, time(millis), size, None).as_millis()
+        };
+        paint.input(pane, time(1));
+        for (arrival, ready, revision) in [(2, 2, 2), (4, 10, 3)] {
+            update(&mut paint, &mut app, arrival, revision);
+            assert_eq!(delay(&paint, &app, arrival), u128::from(ready - arrival));
+            paint.paint(&app, size, time(ready));
+            assert_eq!(delay(&paint, &app, ready), 16);
+        }
+        paint.input(pane, time(19));
+        paint.input(pane, time(45));
+        paint.paint(&app, size, time(50));
+        update(&mut paint, &mut app, 51, 4);
+        assert_eq!(delay(&paint, &app, 51), 0);
+        paint.paint(&app, size, time(51));
+        paint.paint(&app, size, time(67));
+        update(&mut paint, &mut app, 77, 5);
+        assert_eq!(delay(&paint, &app, 77), 6);
+        paint.input(pane, time(78));
+        update(&mut paint, &mut app, 78, 6);
+        assert_eq!(delay(&paint, &app, 78), 0);
+        paint.cancel();
+        assert_eq!(delay(&paint, &app, 78), 5);
+    }
 
     #[test]
     fn vertical() {
@@ -201,39 +271,20 @@ mod tests {
         let mut paint = Presentation::new(start);
         let id = Id::new(1).unwrap();
         let app = App::new(id, id, terminal::Extent::new(56, 49).unwrap());
-        let delay = |paint: &Presentation, now, size, resize| paint.delay(&app, now, size, resize);
+        let delay = |paint: &Presentation, millis, size, resize| {
+            paint.delay(&app, time(millis), size, resize).as_millis()
+        };
         paint.paint(&app, (56, 49), start);
-
         let first = Resize::change(time(4), true, None);
-        assert_eq!(
-            delay(&paint, time(4), (56, 47), Some(first)),
-            Duration::ZERO
-        );
-        assert_eq!(
-            delay(&paint, time(4), (58, 47), Some(first)),
-            Duration::from_millis(12)
-        );
+        assert_eq!(delay(&paint, 4, (56, 47), Some(first)), 0);
+        assert_eq!(delay(&paint, 4, (58, 47), Some(first)), 12);
         paint.paint(&app, (56, 47), time(4));
-        assert_eq!(
-            delay(&paint, time(6), (56, 47), Some(first)),
-            Duration::from_millis(14)
-        );
-
+        assert_eq!(delay(&paint, 6, (56, 47), Some(first)), 14);
         let second = Resize::change(time(6), true, Some(first));
-        assert_eq!(
-            delay(&paint, time(6), (56, 45), Some(second)),
-            Duration::from_millis(14)
-        );
-        assert_eq!(
-            delay(&paint, time(20), (56, 45), Some(second)),
-            Duration::ZERO
-        );
-
+        assert_eq!(delay(&paint, 6, (56, 45), Some(second)), 14);
+        assert_eq!(delay(&paint, 20, (56, 45), Some(second)), 0);
         paint.paint(&app, (56, 45), time(47));
         let next = Resize::change(time(48), true, Some(second));
-        assert_eq!(
-            delay(&paint, time(48), (56, 49), Some(next)),
-            Duration::ZERO
-        );
+        assert_eq!(delay(&paint, 48, (56, 49), Some(next)), 0);
     }
 }
