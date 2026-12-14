@@ -145,16 +145,31 @@ fn burst() {
 
     runner.presentation.input(pane, time(3));
     screen(&mut runner, picture.clone(), 5, time(4));
-    assert_eq!(runner.cadence(time(4)), Duration::from_millis(14));
+    assert_eq!(runner.cadence(time(4)), Duration::from_millis(6));
+    assert!(runner.cadence(time(10)).is_zero());
     runner
         .presentation
-        .paint(&runner.app, runner.size, time(18));
+        .paint(&runner.app, runner.size, time(10));
 
     runner.presentation.input(pane, time(19));
     runner.presentation.input(pane, time(45));
     runner
         .presentation
         .paint(&runner.app, runner.size, time(50));
-    screen(&mut runner, picture, 6, time(51));
-    assert_eq!(runner.cadence(time(51)), Duration::from_millis(15));
+    screen(&mut runner, picture.clone(), 6, time(51));
+    assert!(runner.cadence(time(51)).is_zero());
+    runner
+        .presentation
+        .paint(&runner.app, runner.size, time(51));
+    runner
+        .presentation
+        .paint(&runner.app, runner.size, time(67));
+
+    screen(&mut runner, picture, 7, time(77));
+    assert_eq!(runner.cadence(time(77)), Duration::from_millis(6));
+    assert!(runner.cadence(time(83)).is_zero());
+    runner
+        .presentation
+        .paint(&runner.app, runner.size, time(83));
+    assert_eq!(runner.cadence(time(83)), Duration::from_millis(16));
 }
