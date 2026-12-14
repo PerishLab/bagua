@@ -122,12 +122,24 @@ impl Runner {
 
     pub(super) fn sizing(&mut self) -> Result<(), Error> {
         let Some(resize) = self.resized else {
+            if !self.deferred || self.app.deferring() || self.leaving.is_some() {
+                return Ok(());
+            }
+            if self.synced() {
+                self.deferred = false;
+                return self.report();
+            }
             return Ok(());
         };
         if resize.at.elapsed() < refresh::settle(self.vertical()) {
             return Ok(());
         }
         self.resized = None;
+        if self.app.deferring() {
+            self.deferred = true;
+            return Ok(());
+        }
+        self.deferred = false;
         self.report()
     }
 
@@ -217,6 +229,19 @@ impl Runner {
         mouse: crossterm::event::MouseEvent,
     ) -> Result<Result<Vec<Command>, Failure>, Error> {
         self.drain()?;
+        if self.app.deferring()
+            && matches!(
+                mouse.kind,
+                crossterm::event::MouseEventKind::ScrollUp
+                    | crossterm::event::MouseEventKind::ScrollDown
+            )
+            && self.synced()
+        {
+            self.resized = None;
+            self.deferred = false;
+            self.report()?;
+            return Ok(Ok(Vec::new()));
+        }
         if self.idle() {
             return Ok(self.app.mouse(mouse));
         }
