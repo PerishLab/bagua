@@ -117,6 +117,15 @@ fn resize() {
 fn ime() {
     assert_eq!(flow::refresh::VERTICAL, Duration::from_millis(55));
     let (mut runner, mut wire, mut world) = setup();
+    let pane = runner.app.focus().unwrap();
+    let mut engine = terminal::Engine::new(terminal::Extent::new(80, 24).unwrap(), 0).unwrap();
+    engine.feed(b"\x1b[?1049h").unwrap();
+    runner
+        .receive(Message::Screen {
+            pane,
+            state: protocol::wire::Screen::from(&engine.frame()),
+        })
+        .unwrap();
     runner.event(Event::Resize(80, 18)).unwrap();
     runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::SETTLE;
     runner.sizing().unwrap();
