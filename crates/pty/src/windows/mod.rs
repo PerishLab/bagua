@@ -74,7 +74,9 @@ impl Process {
     }
 
     pub fn readable(&self) -> bool {
-        self.reader.as_ref().is_some_and(Reader::ready)
+        self.reader
+            .as_ref()
+            .is_some_and(|reader| reader.ready() || self.draining())
     }
 
     pub fn writable(&self) -> bool {
@@ -146,9 +148,10 @@ impl Process {
             return Err(Failure::Input("read buffer must not be empty"));
         }
         let limit = buffer.len().min(CHUNK);
+        let draining = self.draining();
         let reader = self.reader.as_mut().ok_or(Failure::Closed)?;
         let mut transfer = reader.read(buffer)?;
-        if transfer == Transfer::Pending && self.exit.is_some() && self.console.is_some() {
+        if transfer == Transfer::Pending && draining {
             self.console = None;
             transfer = self.reader.as_mut().ok_or(Failure::Closed)?.read(buffer)?;
         }
@@ -169,7 +172,7 @@ impl Process {
         }
         let reader = self.reader.as_ref().ok_or(Failure::Closed)?;
         let writer = self.writer.as_ref().ok_or(Failure::Closed)?;
-        let immediate = state(reader, writer, interest);
+        let immediate = self.state(interest);
         if immediate.read || immediate.write || immediate.closed {
             return Ok(immediate);
         }
@@ -188,7 +191,7 @@ impl Process {
             count += 1;
         }
         if count == 0 {
-            return Ok(state(reader, writer, interest));
+            return Ok(self.state(interest));
         }
         let millis = timeout.as_millis().min(1000) as u32;
         let waited = unsafe { WaitForMultipleObjects(count as u32, handles.as_ptr(), 0, millis) };
@@ -198,7 +201,19 @@ impl Process {
         if waited == WAIT_TIMEOUT {
             return Ok(Readiness::default());
         }
-        Ok(state(reader, writer, interest))
+        Ok(self.state(interest))
+    }
+
+    fn state(&self, interest: Interest) -> Readiness {
+        Readiness {
+            read: matches!(interest, Interest::Read | Interest::Both) && self.readable(),
+            write: matches!(interest, Interest::Write | Interest::Both) && self.writable(),
+            closed: self.reader.as_ref().is_some_and(Reader::eof),
+        }
+    }
+
+    fn draining(&self) -> bool {
+        self.exit.is_some() && self.console.is_some()
     }
 
     fn collect(&mut self) -> Result<(), Failure> {
@@ -222,15 +237,5 @@ impl Process {
             WAIT_TIMEOUT => Ok(()),
             _ => Err(Failure::io(Stage::Wait, io::Error::last_os_error())),
         }
-    }
-}
-
-fn state(reader: &Reader, writer: &Writer, interest: Interest) -> Readiness {
-    let reading = matches!(interest, Interest::Read | Interest::Both);
-    let writing = matches!(interest, Interest::Write | Interest::Both);
-    Readiness {
-        read: reading && reader.ready(),
-        write: writing && writer.ready(),
-        closed: reader.eof(),
     }
 }

@@ -1,5 +1,7 @@
 #![cfg(all(target_os = "windows", target_arch = "x86_64"))]
 
+#[path = "windows/reap.rs"]
+mod reap;
 #[path = "support/runner.rs"]
 mod runner;
 
