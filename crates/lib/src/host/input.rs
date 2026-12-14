@@ -40,6 +40,7 @@ impl Host {
         if pane.input.len() >= 16 || pane.queued() + bytes.len() > 65_536 {
             return Err(Failure::Capacity);
         }
+        pane.silence();
         pane.input.push_back(Write {
             actor,
             request,

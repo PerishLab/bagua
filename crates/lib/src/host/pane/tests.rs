@@ -211,15 +211,15 @@ fn ceiling() {
     harness.host.panes.get_mut(&pane).unwrap().resized = Some(start);
     harness.feed(b"\x1b[2Jstart\r\n", start);
     let limit = harness.host.panes[&pane].replay.unwrap().limit;
-    assert_eq!(limit, start + Duration::from_millis(900));
+    assert_eq!(limit, start + Duration::from_millis(2500));
 
-    for step in 1..=22 {
+    for step in 1..=62 {
         harness.feed(b"chunk\r\n", start + Duration::from_millis(step * 40));
     }
     assert_eq!(harness.host.panes[&pane].replay.unwrap().until, limit);
     assert!(harness.host.deadline().is_some());
 
-    harness.feed(b"final\r\n", start + Duration::from_millis(900));
+    harness.feed(b"final\r\n", start + Duration::from_millis(2500));
     assert!(!harness.holding());
     assert!(harness.host.deadline().is_none());
     assert_eq!(frames(&harness.tick()), 1);

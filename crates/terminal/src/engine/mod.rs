@@ -120,6 +120,14 @@ impl Engine {
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        self.capture(self.core.events.history.clone())
+    }
+
+    pub fn frame(&self) -> Snapshot {
+        self.capture(History::default())
+    }
+
+    fn capture(&self, history: History) -> Snapshot {
         let grid = self.core.grid();
         let width = self.extent.width();
         let cursor = Cursor {
@@ -135,11 +143,7 @@ impl Engine {
             modes: self.modes(),
             revision: self.revision,
         };
-        Snapshot::new(
-            Arc::clone(&grid.buffer),
-            state,
-            self.core.events.history.clone(),
-        )
+        Snapshot::new(Arc::clone(&grid.buffer), state, history)
     }
 
     pub fn dirty(&self, row: u16) -> Option<(u16, u16)> {

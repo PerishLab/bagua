@@ -268,3 +268,19 @@ fn edges() {
     assert_eq!(live.cursor().position, Point { x: 2, y: 0 });
     assert_eq!(live.view(1).unwrap().contents(), "abc");
 }
+
+#[test]
+fn frame() {
+    let mut engine = Engine::new(Extent::new(8, 2).unwrap(), 16).unwrap();
+    engine.feed(b"one\r\ntwo\r\nthree\r\nfour").unwrap();
+    let full = engine.snapshot();
+    let live = engine.frame();
+    assert!(full.history() >= 2);
+    assert_eq!(live.history(), 0);
+    assert_eq!(live.contents(), full.contents());
+    assert_eq!(live.cursor(), full.cursor());
+    assert_eq!(live.modes(), full.modes());
+    assert_eq!(live.links(), full.links());
+    assert_eq!(live.revision(), full.revision());
+    assert_eq!(live.extent(), full.extent());
+}

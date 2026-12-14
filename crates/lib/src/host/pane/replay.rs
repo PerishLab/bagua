@@ -12,8 +12,8 @@ use workspace::Id;
 
 const WINDOW: Duration = Duration::from_millis(500);
 const QUIET: Duration = Duration::from_millis(45);
-const BURST: Duration = Duration::from_millis(120);
-const LIMIT: Duration = Duration::from_millis(900);
+const BURST: Duration = Duration::from_millis(200);
+const LIMIT: Duration = Duration::from_millis(2500);
 
 fn pause(scrolling: bool) -> Duration {
     if scrolling { BURST } else { QUIET }
@@ -150,7 +150,7 @@ impl Pane {
             .is_none_or(|snapshot| snapshot.revision() != self.engine.revision());
         if self.wiped.is_some() {
             if changed {
-                self.staged = Some(self.engine.snapshot());
+                self.staged = Some(self.engine.frame());
             }
         } else if self.staged.is_some() && changed {
             self.staged = None;
