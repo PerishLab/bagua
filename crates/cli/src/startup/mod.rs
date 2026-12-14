@@ -16,7 +16,7 @@ use radicula_process::Environment;
 use std::{
     io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     time::{Duration, Instant},
 };
 
@@ -125,26 +125,19 @@ pub(crate) fn start(
     if let Some(deadline) = windows::activate(&command, path)? {
         return Ok(deadline);
     }
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    windows::configure(&mut command, path);
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    command.current_dir("/");
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
     crate::observation::parent(&mut command, context.as_ref());
-    let child = command.spawn();
-    #[cfg(windows)]
-    let child = child.map_err(|error| {
-        if error.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED as i32) {
-            return io::Error::new(error.kind(), format!(
-                "persistent host startup denied; check executable access and whether the Windows job permits breakaway: {error}"
-            ));
-        }
-        error
-    });
-    let mut child = child?;
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    let child = windows::spawn(&command, path)?;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let mut child = {
+        use std::process::Stdio;
+        command
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?
+    };
     drop(
         std::thread::Builder::new()
             .name("bagua-host".into())

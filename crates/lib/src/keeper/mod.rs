@@ -3,6 +3,9 @@ mod codec;
 mod ring;
 mod server;
 mod spawn;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub mod windows;
 
 pub(crate) use client::{Client, launch};
 pub(crate) use ring::CAPACITY as REPLAY;

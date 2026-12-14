@@ -22,6 +22,11 @@ fn envelope() {
         "",
         "=C:",
         "TERM",
+        "NO_COLOR",
+        "COLORTERM",
+        "FORCE_COLOR",
+        "CLICOLOR",
+        "CLICOLOR_FORCE",
     ];
     let retained = [
         "CARGO_HOME",
@@ -29,7 +34,17 @@ fn envelope() {
         "GOPATH",
         "XDG_TOOL",
         "SSH_AUTH_SOCK",
+        "PATH",
     ];
+    #[cfg(windows)]
+    let markers = markers.into_iter().chain([
+        "ssh_connection",
+        "no_color",
+        "colorterm",
+        "force_color",
+        "clicolor",
+        "clicolor_force",
+    ]);
     let pairs = markers
         .into_iter()
         .chain(retained)
@@ -43,11 +58,6 @@ fn envelope() {
     assert_eq!(
         clean.get(std::ffi::OsStr::new("TERM")).unwrap(),
         "xterm-256color"
-    );
-    #[cfg(windows)]
-    assert_eq!(
-        super::super::sanitize([("ssh_connection".into(), "value".into())]).len(),
-        1
     );
 }
 
