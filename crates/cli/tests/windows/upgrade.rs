@@ -95,6 +95,34 @@ pub(super) fn greeting(socket: &Path) -> Message {
     conn.receive().unwrap()
 }
 
+pub(super) fn elevated() -> bool {
+    use std::{mem::size_of, ptr};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
+    };
+    let mut token: HANDLE = ptr::null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return false;
+    }
+    let mut info = TOKEN_ELEVATION { TokenIsElevated: 0 };
+    let mut size = size_of::<TOKEN_ELEVATION>() as u32;
+    let ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenElevation,
+            (&raw mut info).cast(),
+            size,
+            &mut size,
+        )
+    };
+    unsafe {
+        CloseHandle(token);
+    }
+    ok != 0 && info.TokenIsElevated != 0
+}
+
 pub(super) fn scheduled(socket: &Path) -> Output {
     let shell = peer::windows().join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let report = socket.with_extension("report");
