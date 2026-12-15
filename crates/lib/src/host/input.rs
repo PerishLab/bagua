@@ -41,6 +41,9 @@ impl Host {
             return Err(Failure::Capacity);
         }
         pane.silence();
+        if !bytes.is_empty() {
+            pane.admitted((actor, request), std::time::Instant::now());
+        }
         pane.input.push_back(Write {
             actor,
             request,
@@ -132,7 +135,7 @@ impl Pane {
             self.cancel(&mut completed);
         } else {
             self.write(&mut completed, &mut metrics.pty);
-            let drained = self.drain(metrics);
+            let drained = self.drain(&mut completed, metrics);
             self.collect(&mut completed, &mut metrics.pty);
             if let Err(error) = drained {
                 self.fault = Some(error);
@@ -189,7 +192,11 @@ impl Pane {
         completed
     }
 
-    fn drain(&mut self, metrics: &mut protocol::wire::Telemetry) -> Result<(), Fault> {
+    fn drain(
+        &mut self,
+        completed: &mut Vec<Completion>,
+        metrics: &mut protocol::wire::Telemetry,
+    ) -> Result<(), Fault> {
         let mut bytes = [0; CHUNK];
         for _ in 0..8 {
             self.respond(&mut metrics.pty);
@@ -198,6 +205,7 @@ impl Pane {
             }
             match self.process.as_mut().unwrap().read(&mut bytes)? {
                 Transfer::Bytes(count) => {
+                    self.collect(completed, &mut metrics.pty);
                     metrics.pty.reads = metrics.pty.reads.saturating_add(1);
                     metrics.pty.rx = metrics.pty.rx.saturating_add(count as u64);
                     metrics.pty.short = metrics
@@ -255,6 +263,7 @@ impl Pane {
         metrics.terminal.clears = metrics.terminal.clears.saturating_add(clears);
         self.record(now, count, [scrolled, clears, rewinds]);
         if !bytes.is_empty() {
+            self.responded(now, &mut metrics.pty);
             self.defer(now, [primary, scrolled], synchronized);
         }
         let total = self.bytes.saturating_add(count);
@@ -269,6 +278,7 @@ impl Pane {
 
     fn cancel(&mut self, completed: &mut Vec<Completion>) {
         self.writing = None;
+        self.trace = None;
         for write in self.input.drain(..) {
             completed.push((write.actor, write.request, Err(Failure::Native.into())));
         }

@@ -195,7 +195,8 @@ impl Host {
             .then(|| self.clients[&actor].seen.get(&id).copied())
             .flatten();
         let pane = self.panes.get_mut(&id).unwrap();
-        let (revision, frame) = if !inspect && pane.holding() {
+        let holding = !inspect && pane.holding();
+        let (revision, frame) = if holding {
             pane.staged(id, &mut self.telemetry)?
         } else {
             pane.frame(id, seen, &mut self.telemetry)?
@@ -210,7 +211,7 @@ impl Host {
         client.catalogue = true;
         let request = client.wanted.remove(&id);
         if !inspect {
-            self.framed(id);
+            self.framed(id, actor, holding);
         }
         let observation = self.panes[&id].observation(id);
         if request.is_some() || self.clients[&actor].observed.get(&id) != Some(&observation) {
@@ -225,3 +226,89 @@ impl Host {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod trace {
+    use super::super::pane::Pane;
+    use std::time::{Duration, Instant};
+    use workspace::Id;
+
+    #[test]
+    fn stages() {
+        let mut pane =
+            Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
+        let mut metrics = protocol::wire::Telemetry::default();
+        let (actor, observer, start) = (Id::new(1).unwrap(), Id::new(2).unwrap(), Instant::now());
+        pane.admitted((actor, 7), start);
+        pane.admitted((actor, 8), start + Duration::from_micros(50));
+        pane.written(
+            (actor, 7),
+            start + Duration::from_micros(300),
+            &mut metrics.pty,
+        );
+        pane.ingest(b"", start + Duration::from_millis(1), &mut metrics)
+            .unwrap();
+        assert_eq!(metrics.pty.response.samples, 0);
+        pane.ingest(b"a", start + Duration::from_millis(5), &mut metrics)
+            .unwrap();
+        pane.published(observer, start + Duration::from_millis(6), &mut metrics.pty);
+        assert_eq!(metrics.pty.publish.samples, 0);
+        pane.published(
+            actor,
+            start + Duration::from_micros(5_400),
+            &mut metrics.pty,
+        );
+        assert_eq!(
+            (metrics.pty.write.samples, metrics.pty.write.total),
+            (1, 300)
+        );
+        assert_eq!(
+            (metrics.pty.response.samples, metrics.pty.response.total),
+            (1, 4_700)
+        );
+        assert_eq!(
+            (metrics.pty.publish.samples, metrics.pty.publish.total),
+            (1, 400)
+        );
+        assert!(pane.trace.is_none());
+    }
+
+    #[test]
+    fn expiry() {
+        let mut pane =
+            Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
+        let mut metrics = protocol::wire::Telemetry::default();
+        let (actor, start) = (Id::new(1).unwrap(), Instant::now());
+        pane.admitted((actor, 1), start);
+        pane.written(
+            (actor, 1),
+            start + Duration::from_micros(200),
+            &mut metrics.pty,
+        );
+        let late = start + Duration::from_secs(3);
+        pane.ingest(b"x", late, &mut metrics).unwrap();
+        assert_eq!(metrics.pty.response.samples, 0);
+        assert!(pane.trace.is_none());
+        let next = late + Duration::from_millis(10);
+        pane.admitted((actor, 2), next);
+        pane.written(
+            (actor, 2),
+            next + Duration::from_micros(150),
+            &mut metrics.pty,
+        );
+        pane.ingest(b"y", next + Duration::from_millis(2), &mut metrics)
+            .unwrap();
+        pane.published(actor, next + Duration::from_secs(3), &mut metrics.pty);
+        assert_eq!(
+            (
+                metrics.pty.write.samples,
+                metrics.pty.response.samples,
+                metrics.pty.publish.samples
+            ),
+            (2, 1, 0)
+        );
+        pane.admitted((actor, 3), next + Duration::from_secs(4));
+        pane.failed((actor, 3));
+        assert!(pane.trace.is_none());
+    }
+}
