@@ -229,19 +229,6 @@ impl Runner {
         mouse: crossterm::event::MouseEvent,
     ) -> Result<Result<Vec<Command>, Failure>, Error> {
         self.drain()?;
-        if self.app.deferring()
-            && matches!(
-                mouse.kind,
-                crossterm::event::MouseEventKind::ScrollUp
-                    | crossterm::event::MouseEventKind::ScrollDown
-            )
-            && self.synced()
-        {
-            self.resized = None;
-            self.deferred = false;
-            self.report()?;
-            return Ok(Ok(Vec::new()));
-        }
         if self.idle() {
             return Ok(self.app.mouse(mouse));
         }

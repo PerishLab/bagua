@@ -37,8 +37,18 @@ impl App {
             }
             return Ok(Vec::new());
         }
-        if self.projection().is_some() {
+        if let Some(place) = self.projection() {
             self.cancel();
+            if let Some(rows) = wheel(event.kind)
+                && self.focus() == Some(place.pane)
+            {
+                let alternate = self
+                    .screen(place.pane)
+                    .is_some_and(|screen| screen.modes.alternate);
+                if !alternate {
+                    return self.scroll(place.pane, rows);
+                }
+            }
             return Ok(Vec::new());
         }
         let point = Point {

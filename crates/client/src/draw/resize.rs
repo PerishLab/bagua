@@ -32,7 +32,7 @@ impl App {
         if geometry == session.geometry() || geometry.columns() != session.geometry().columns() {
             return None;
         }
-        if self.offset != Point::default() || self.selection.is_some() || self.reading().is_some() {
+        if self.offset != Point::default() || self.reading().is_some() {
             return None;
         }
         let window = session
@@ -44,10 +44,9 @@ impl App {
         let [place] = places.as_slice() else {
             return None;
         };
-        if self.history(place.pane).is_some()
-            || session
-                .windows()
-                .any(|w| w.id() != window.id() && w.placements(canvas).is_err())
+        if session
+            .windows()
+            .any(|w| w.id() != window.id() && w.placements(canvas).is_err())
         {
             return None;
         }
@@ -130,6 +129,17 @@ mod checks {
             })
             .unwrap();
         assert!(body.is_empty());
+
+        let scroll = app
+            .mouse(MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: 0,
+                row: app.decor.status.inset(),
+                modifiers: KeyModifiers::NONE,
+            })
+            .unwrap();
+        assert!(matches!(scroll.as_slice(), [Command::History { pane, .. }] if *pane == first));
+        assert!(app.deferring());
 
         world.apply(actor, Operation::Focus(second)).unwrap();
         app.catalog(world.snapshot()).unwrap();
