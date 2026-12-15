@@ -33,7 +33,8 @@ impl Host {
                 )?;
                 self.complete(actor, id, Ok(()))
             }
-            Command::Status => self.status(actor, id),
+            Command::Status => self.status(actor, id, true),
+            Command::Legacy => self.status(actor, id, false),
             Command::Observe(report) => self.record(actor, id, *report),
             Command::Resume { previous, claim } => self.resume(actor, id, previous, claim),
             Command::Drain { manifest } => self.drain(actor, id, manifest),

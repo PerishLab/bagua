@@ -50,7 +50,7 @@ impl Pane {
         self.retiring || self.eof || self.exit.is_some()
     }
 
-    fn primary(&self) -> bool {
+    pub(in crate::host) fn primary(&self) -> bool {
         !self.closed() && !self.engine.modes().alternate
     }
 
@@ -115,6 +115,11 @@ impl Pane {
     }
 
     pub(in crate::host) fn silence(&mut self) {
+        self.accrue(Instant::now());
+        self.clear();
+    }
+
+    fn clear(&mut self) {
         self.replay = None;
         self.wiped = None;
     }
@@ -161,11 +166,11 @@ impl Pane {
         let [clears, scrolled] = activity;
         if synchronized || self.engine.synchronized() {
             self.synced = true;
-            self.silence();
+            self.clear();
             return;
         }
         if !self.primary() {
-            self.silence();
+            self.clear();
             return;
         }
         if self.wiped.is_some_and(|limit| now >= limit) {
@@ -199,6 +204,7 @@ impl Pane {
     }
 
     pub(in crate::host) fn reconcile(&mut self, now: Instant) {
+        self.accrue(now);
         let expired = self.replay.is_some_and(|replay| now >= replay.until);
         if expired || !self.replayable() {
             self.replay = None;

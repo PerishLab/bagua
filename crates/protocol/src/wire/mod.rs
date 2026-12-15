@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub use telemetry::{Client, Echo, Engine, Histogram, Ipc, Loop, Pty, Slow, Telemetry, Transition};
 pub use upgrade::{
-    Continuity, Diagnostics, Lifecycle, Policy, Reaped, Restoration, Restored, SCHEMA, Upgrade,
-    Witness,
+    Continuity, Diagnostics, Lifecycle, Policy, Profile, Reaped, Restoration, Restored, SCHEMA,
+    Trace, Upgrade, Witness,
 };
 use workspace::Id;
 
