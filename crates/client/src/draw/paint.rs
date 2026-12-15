@@ -1,17 +1,18 @@
 use protocol::Failure;
+use std::{fmt::Write, sync::Arc};
 use terminal::{Extent, Point, Tracking};
 
 #[derive(Clone)]
 pub struct Paint {
     pub(crate) tracking: Tracking,
-    pub(crate) rows: Vec<String>,
+    pub(crate) rows: Vec<Arc<str>>,
     pub(crate) cursor: Option<Point>,
     pub(crate) extent: Extent,
 }
 
 impl Paint {
     pub(crate) fn check(&self) -> Result<(), Failure> {
-        if self.rows.iter().map(String::len).sum::<usize>() + 128 > 4_194_304 {
+        if self.rows.iter().map(|row| row.len() + 16).sum::<usize>() + 128 > 4_194_304 {
             return Err(Failure::Capacity);
         }
         Ok(())
@@ -25,8 +26,12 @@ impl Paint {
             .rows
             .iter()
             .enumerate()
-            .filter(|(index, row)| previous.is_none_or(|old| old.rows.get(*index) != Some(*row)))
-            .map(|(_, row)| row.as_str())
+            .filter(|(index, row)| {
+                previous.is_none_or(|old| match old.rows.get(*index) {
+                    Some(prior) => !Arc::ptr_eq(prior, row) && prior.as_ref() != row.as_ref(),
+                    None => true,
+                })
+            })
             .collect();
         if changed.is_empty()
             && previous
@@ -48,17 +53,66 @@ impl Paint {
         if initial {
             output.push_str("\x1b]8;;\x1b\\\x1b[0m\x1b[2J");
         }
-        for row in changed {
+        for (index, row) in changed {
+            write!(output, "\x1b[0m\x1b[{};1H", index + 1).unwrap();
             output.push_str(row);
         }
         output.push_str("\x1b[0m");
         if let Some(point) = self.cursor {
-            output.push_str(&format!("\x1b[{};{}H", point.y + 1, point.x + 1));
+            write!(output, "\x1b[{};{}H", point.y + 1, point.x + 1).unwrap();
             if !visible {
                 output.push_str("\x1b[?25h");
             }
         }
         output.push_str("\x1b[?2026l");
         output.into_bytes()
+    }
+}
+
+impl crate::App {
+    pub(super) fn direct(&self, places: &[workspace::Placement], world: u16) -> Option<Arc<str>> {
+        if self.offset.x != 0 {
+            return None;
+        }
+        let session = self.session()?;
+        let width = self.viewport.width();
+        let mut target = None;
+        for place in places {
+            let bottom = place.frame.y + place.frame.geometry.rows();
+            if world >= place.frame.y && world <= bottom {
+                if target.is_some() {
+                    return None;
+                }
+                target = Some(*place);
+            }
+        }
+        let place = target?;
+        let right = place.frame.x + place.frame.geometry.columns();
+        let bottom = place.frame.y + place.frame.geometry.rows();
+        if right < session.geometry().columns() {
+            return None;
+        }
+        if bottom < session.geometry().rows() && world == bottom {
+            return None;
+        }
+        if session.header() && world == super::heading(place) {
+            return None;
+        }
+        if place.rect.x != 0 || place.rect.geometry.columns() != width {
+            return None;
+        }
+        let y = world.checked_sub(place.rect.y)?;
+        if y >= place.rect.geometry.rows() {
+            return None;
+        }
+        if self.preview(place, y).is_some() || self.overlay(place, y).is_some() {
+            return None;
+        }
+        let screen = self.painted(place.pane)?;
+        if screen.extent.width() != width {
+            return None;
+        }
+        let row = usize::from(y + super::origin(screen, place));
+        self.cached(place.pane, row, super::row::encode)
     }
 }

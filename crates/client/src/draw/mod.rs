@@ -2,6 +2,8 @@
 mod checks;
 mod format;
 mod frame;
+#[cfg(test)]
+mod incremental;
 mod paint;
 mod resize;
 mod row;
@@ -10,6 +12,7 @@ use crate::{App, app::preferences::Component};
 pub use paint::Paint;
 use protocol::{Failure, wire::Screen};
 use row::{Row, tone};
+use std::sync::Arc;
 use terminal::{Extent, Point};
 use workspace::Placement;
 
@@ -19,23 +22,31 @@ impl App {
     }
 
     pub fn paint(&self) -> Result<Paint, Failure> {
-        let mut body = Vec::new();
+        let mut body = Vec::with_capacity(usize::from(self.viewport.height()));
         let projection = self.projection();
         let places = match projection {
             Some(place) => vec![place],
             None => self.placements()?,
         };
         for y in 0..self.viewport.height() {
-            let mut row = Row::new(self.viewport.width());
             let world = y + self.offset.y;
+            if let Some(cached) = self.direct(&places, world) {
+                body.push(cached);
+                continue;
+            }
+            let mut row = Row::new(self.viewport.width());
             for place in &places {
                 self.border(&mut row, *place, world);
                 self.content(&mut row, *place, world);
                 self.header(&mut row, *place, world);
             }
-            body.push(row);
+            body.push(row.encode().into());
         }
-        let mut bars = self.bars();
+        let mut bars: Vec<Arc<str>> = self
+            .bars()
+            .into_iter()
+            .map(|row| row.encode().into())
+            .collect();
         let rows = if self.decor.status.inset() > 0 {
             bars.extend(body);
             bars
@@ -55,11 +66,7 @@ impl App {
             } else {
                 self.tracking()
             },
-            rows: rows
-                .iter()
-                .enumerate()
-                .map(|(y, row)| row.encode(y as u16))
-                .collect(),
+            rows,
             cursor,
             extent,
         };
@@ -259,7 +266,7 @@ pub(crate) fn origin(screen: &Screen, place: Placement) -> u16 {
     target.saturating_sub(rows - 1)
 }
 
-fn heading(place: Placement) -> u16 {
+pub(super) fn heading(place: Placement) -> u16 {
     if place.rect.y > place.frame.y {
         place.frame.y
     } else {

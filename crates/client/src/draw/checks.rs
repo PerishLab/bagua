@@ -52,7 +52,7 @@ fn cursor() {
     let mut before = app().paint().unwrap();
     before.cursor = Some(Point { x: 1, y: 1 });
     let mut after = before.clone();
-    after.rows[0].push('x');
+    after.rows[0] = format!("{}x", after.rows[0]).into();
     after.cursor = Some(Point { x: 2, y: 2 });
     let frame = String::from_utf8(after.render(Some(&before))).unwrap();
     assert!(frame.contains("\x1b[3;3H"));
@@ -70,7 +70,7 @@ fn cursor() {
     assert!(!frame.contains("\x1b[?25h"));
 
     let mut updated = hidden.clone();
-    updated.rows[1].push('y');
+    updated.rows[1] = format!("{}y", updated.rows[1]).into();
     let frame = String::from_utf8(updated.render(Some(&hidden))).unwrap();
     assert!(!frame.contains("\x1b[?25"));
 

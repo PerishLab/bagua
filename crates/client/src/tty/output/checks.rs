@@ -97,10 +97,7 @@ fn failure() {
 fn paint(text: &str, bar: &str) -> Paint {
     Paint {
         tracking: terminal::Tracking::Drag,
-        rows: vec![
-            format!("\x1b[0m\x1b[1;1H{text:12}\x1b[0m"),
-            format!("\x1b[0m\x1b[2;1H{bar:12}\x1b[0m"),
-        ],
+        rows: vec![format!("{text:12}").into(), format!("{bar:12}").into()],
         cursor: None,
         extent: terminal::Extent::new(12, 2).unwrap(),
     }
@@ -140,7 +137,7 @@ fn cursor() {
 fn chunks() {
     let mut output = Output::default();
     let mut frame = paint("A", "X");
-    frame.rows[0].push_str(&"A".repeat(131_072));
+    frame.rows[0] = format!("{}{}", frame.rows[0], "A".repeat(131_072)).into();
     let expected = frame.render(None);
     assert!(expected.len() > 131_072);
     assert!(!output.pending());

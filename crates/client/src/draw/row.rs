@@ -128,62 +128,153 @@ impl Row {
         self.links[index] = uri;
     }
 
-    pub fn encode(&self, y: u16) -> String {
-        let mut output = format!("\x1b[0m\x1b[{};1H", y + 1);
-        let mut previous = None;
-        let mut active: Option<&str> = None;
-        for (index, cell) in self.cells.iter().enumerate() {
-            if cell.width == 0 {
-                continue;
-            }
-            let next = self.links[index].as_deref();
-            if active != next {
-                if active.is_some() {
-                    output.push_str("\x1b]8;;\x1b\\");
-                }
-                if let Some(uri) = next {
-                    write!(output, "\x1b]8;;{uri}\x1b\\").unwrap();
-                }
-                active = next;
-            }
-            if previous != Some(cell.style) {
-                sgr(&mut output, cell.style);
-                previous = Some(cell.style);
-            }
-            match (
-                cell.text.is_empty(),
-                UnicodeWidthStr::width(cell.text.view()) == usize::from(cell.width),
-            ) {
-                (false, true) => output.push_str(&cell.text),
-                _ => output.push_str(&" ".repeat(usize::from(cell.width))),
-            }
-        }
-        if active.is_some() {
-            output.push_str("\x1b]8;;\x1b\\");
-        }
-        output.push_str("\x1b[0m");
-        output
+    pub fn encode(&self) -> String {
+        render(&self.cells, |index, _| self.links[index].as_deref())
     }
 }
 
-fn sgr(output: &mut String, style: Style) {
-    output.push_str("\x1b[0m");
-    for (enabled, number) in [
-        (style.bold(), 1),
-        (style.dim(), 2),
-        (style.italic(), 3),
-        (style.underline(), 4),
-        (style.inverse(), 7),
-    ] {
-        if enabled {
-            write!(output, "\x1b[{number}m").unwrap();
+pub(super) fn encode(cells: &[Cell], links: &[String]) -> String {
+    render(cells, |_, cell| {
+        cell.link
+            .and_then(|slot| links.get(usize::from(slot.get() - 1)))
+            .map(String::as_str)
+    })
+}
+
+fn blank(cell: &Cell, linked: bool) -> bool {
+    if linked || cell.width != 1 || cell.style != Style::default() {
+        return false;
+    }
+    cell.text.is_empty() || cell.text.view() == " "
+}
+
+fn render<'a>(cells: &[Cell], mut link: impl FnMut(usize, &Cell) -> Option<&'a str>) -> String {
+    let mut trimmed = cells.len();
+    while trimmed > 0 {
+        let index = trimmed - 1;
+        let cell = &cells[index];
+        if blank(cell, link(index, cell).is_some()) {
+            trimmed -= 1;
+        } else {
+            break;
         }
     }
-    for (color, prefix) in [(style.foreground(), 38), (style.background(), 48)] {
-        match color {
-            Color::Default => {}
-            Color::Indexed(index) => write!(output, "\x1b[{prefix};5;{index}m").unwrap(),
-            Color::Rgb(r, g, b) => write!(output, "\x1b[{prefix};2;{r};{g};{b}m").unwrap(),
+    let limit = if cells.len() - trimmed >= 3 {
+        trimmed
+    } else {
+        cells.len()
+    };
+    let mut output = String::with_capacity(limit + 16);
+    let mut previous = Style::default();
+    let mut active: Option<&str> = None;
+    for (index, cell) in cells[..limit].iter().enumerate() {
+        if cell.width == 0 {
+            continue;
+        }
+        let next = link(index, cell);
+        if active != next {
+            if active.is_some() {
+                output.push_str("\x1b]8;;\x1b\\");
+            }
+            if let Some(uri) = next {
+                write!(output, "\x1b]8;;{uri}\x1b\\").unwrap();
+            }
+            active = next;
+        }
+        if previous != cell.style {
+            sgr(&mut output, previous, cell.style);
+            previous = cell.style;
+        }
+        match (
+            cell.text.is_empty(),
+            UnicodeWidthStr::width(cell.text.view()) == usize::from(cell.width),
+        ) {
+            (false, true) => output.push_str(&cell.text),
+            _ if cell.width == 2 => output.push_str("  "),
+            _ => output.push(' '),
         }
     }
+    if active.is_some() {
+        output.push_str("\x1b]8;;\x1b\\");
+    }
+    if limit < cells.len() {
+        if previous != Style::default() {
+            output.push_str("\x1b[0m");
+        }
+        output.push_str("\x1b[K");
+    }
+    output
+}
+
+fn emit(output: &mut String, first: &mut bool, code: &str) {
+    if !*first {
+        output.push(';');
+    }
+    output.push_str(code);
+    *first = false;
+}
+
+fn color(output: &mut String, first: &mut bool, codes: (u8, u8), value: Color) {
+    if !*first {
+        output.push(';');
+    }
+    let (prefix, reset) = codes;
+    match value {
+        Color::Default => write!(output, "{reset}").unwrap(),
+        Color::Indexed(index) => write!(output, "{prefix};5;{index}").unwrap(),
+        Color::Rgb(r, g, b) => write!(output, "{prefix};2;{r};{g};{b}").unwrap(),
+    }
+    *first = false;
+}
+
+fn cleared(previous: Style, next: Style) -> bool {
+    if previous.bold() && !next.bold() {
+        return true;
+    }
+    previous.dim() && !next.dim()
+}
+
+fn sgr(output: &mut String, previous: Style, next: Style) {
+    if next == Style::default() {
+        output.push_str("\x1b[0m");
+        return;
+    }
+    output.push_str("\x1b[");
+    let mut first = true;
+    if cleared(previous, next) {
+        emit(output, &mut first, "22");
+        if next.bold() {
+            emit(output, &mut first, "1");
+        }
+        if next.dim() {
+            emit(output, &mut first, "2");
+        }
+    } else {
+        if !previous.bold() && next.bold() {
+            emit(output, &mut first, "1");
+        }
+        if !previous.dim() && next.dim() {
+            emit(output, &mut first, "2");
+        }
+    }
+    if previous.italic() != next.italic() {
+        emit(output, &mut first, if next.italic() { "3" } else { "23" });
+    }
+    if previous.underline() != next.underline() {
+        emit(
+            output,
+            &mut first,
+            if next.underline() { "4" } else { "24" },
+        );
+    }
+    if previous.inverse() != next.inverse() {
+        emit(output, &mut first, if next.inverse() { "7" } else { "27" });
+    }
+    if previous.foreground() != next.foreground() {
+        color(output, &mut first, (38, 39), next.foreground());
+    }
+    if previous.background() != next.background() {
+        color(output, &mut first, (48, 49), next.background());
+    }
+    output.push('m');
 }

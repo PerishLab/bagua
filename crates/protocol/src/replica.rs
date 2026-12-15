@@ -89,6 +89,26 @@ impl<S: Stamped> Replica<S> {
         self.cursor = cursor;
         Ok(())
     }
+
+    pub fn update<D>(
+        &mut self,
+        update: Update,
+        change: D,
+        merge: impl FnOnce(&mut S, D) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        if update.base.is_none() {
+            return Err(Failure::Baseline);
+        }
+        let mut cursor = self.cursor.clone();
+        cursor.accept(update)?;
+        let state = self.state.as_mut().ok_or(Failure::Baseline)?;
+        merge(state, change)?;
+        if state.revision() != update.revision {
+            return Err(Failure::Payload);
+        }
+        self.cursor = cursor;
+        Ok(())
+    }
 }
 
 pub struct Latest<T> {
