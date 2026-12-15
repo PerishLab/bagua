@@ -19,6 +19,7 @@ pub fn dispatch(request: Request) -> Result<Profile, Failure> {
         Command::Capabilities => Ok(profile()),
         Command::Mount { .. }
         | Command::Status
+        | Command::Observe(_)
         | Command::Drain { .. }
         | Command::Resume { .. }
         | Command::Start { .. }
@@ -57,6 +58,7 @@ fn apply(
         Command::Capabilities => Ok(Status::Applied(Outcome::Profile(profile()))),
         Command::Mount { .. }
         | Command::Status
+        | Command::Observe(_)
         | Command::Drain { .. }
         | Command::Resume { .. }
         | Command::Start { .. }

@@ -74,6 +74,11 @@ impl Runner {
             match self.keyboard.next(Instant::now()) {
                 Some(Ok(event)) => {
                     self.active();
+                    let interactive = matches!(event, Event::Paste(_))
+                        || matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release);
+                    if interactive {
+                        self.latency.keyed(Instant::now());
+                    }
                     self.event(event)?;
                 }
                 Some(Err(error)) => {

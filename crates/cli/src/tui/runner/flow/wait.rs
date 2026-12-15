@@ -24,6 +24,7 @@ impl Runner {
             .chain(keyboard)
             .chain(paint)
             .chain(self.activity)
+            .chain(self.latency.deadline())
             .chain(self.resized.map(|resize| resize.at + wait))
             .chain(
                 self.recovery
@@ -108,7 +109,102 @@ impl Runner {
         current.reports = self.counts[1];
         current.projections = self.counts[2];
         current.scrolls = self.counts[3];
-        crate::observation::metrics::client(scope, current, self.measured);
+        let echo = self.latency.interval();
+        crate::observation::metrics::client(scope, current, self.measured, echo);
         self.measured = current;
+    }
+
+    pub(in crate::tui::runner) fn observe(&mut self) -> Result<(), Error> {
+        if self.leaving.is_some() || self.recovery.is_some() || self.jobs.len() >= 16 {
+            return Ok(());
+        }
+        if let Some(report) = self.latency.report(Instant::now(), false) {
+            self.submit(Command::Observe(Box::new(report)), Job::Ordinary)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::tui::runner) fn accept(&mut self, message: Message) -> Result<(), Error> {
+        let now = Instant::now();
+        let update = Update::from(&message);
+        let before = update.and_then(|item| {
+            self.app
+                .screen(item.pane)
+                .map(|screen| (screen.revision, screen.cursor))
+        });
+        self.presentation.accept(&mut self.app, message, now)?;
+        if let Some(item) = update {
+            let after = self
+                .app
+                .screen(item.pane)
+                .map(|view| (view.revision, view.cursor));
+            let advanced = after.is_some_and(|(cur, _)| cur == item.revision)
+                && before.map(|(rev, _)| rev) < Some(item.revision);
+            let visible = item.screen || item.rows > 0 || before.map(|b| b.1) != after.map(|a| a.1);
+            if self.app.focus() == Some(item.pane) && advanced && visible {
+                let priority = self.presentation.prioritized(&self.app, now);
+                self.latency
+                    .received(item.pane, (item.rows, priority, item.screen), now);
+            }
+        }
+        if self
+            .latency
+            .pane()
+            .is_some_and(|pane| self.app.focus() != Some(pane))
+        {
+            self.latency.cancel();
+        }
+        Ok(())
+    }
+
+    pub(in crate::tui::runner) fn copies(&mut self, terminal: &mut Terminal) {
+        while let Some(copy) = self.app.copying() {
+            if !terminal.copy(copy) {
+                break;
+            }
+            self.app.copied();
+        }
+    }
+
+    pub(in crate::tui::runner) fn settled(&self) -> bool {
+        if self.app.copying().is_some() {
+            return false;
+        }
+        match (
+            self.queue.front(),
+            self.jobs.first_key_value(),
+            self.intents.front(),
+        ) {
+            (None, None, None) => self.gate() == intent::Gate::Open,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Update {
+    pane: Id,
+    rows: u16,
+    screen: bool,
+    revision: terminal::Revision,
+}
+
+impl Update {
+    fn from(message: &Message) -> Option<Self> {
+        match message {
+            Message::Screen { pane, state } => Some(Self {
+                pane: *pane,
+                rows: state.extent.height(),
+                screen: true,
+                revision: state.revision,
+            }),
+            Message::Patch { pane, state } => Some(Self {
+                pane: *pane,
+                rows: state.rows.len().min(u16::MAX as usize) as u16,
+                screen: false,
+                revision: state.revision,
+            }),
+            _ => None,
+        }
     }
 }

@@ -1,5 +1,5 @@
 use super::Host;
-use protocol::wire::{Telemetry, Transition};
+use protocol::wire::{Client, Echo, Slow, Telemetry, Transition};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -8,6 +8,7 @@ use terminal::Extent;
 use workspace::Id;
 
 const TRANSITIONS: usize = 16;
+const SLOW: usize = 16;
 const WINDOW: Duration = Duration::from_millis(2_000);
 const IDLE: Duration = Duration::from_millis(500);
 const QUIET: Duration = Duration::from_millis(250);
@@ -24,6 +25,8 @@ fn millis(elapsed: Duration) -> u64 {
 pub(super) struct Tracker {
     sequence: u64,
     transitions: VecDeque<Transition>,
+    echo: Echo,
+    slow: VecDeque<Slow>,
 }
 
 impl Tracker {
@@ -66,6 +69,26 @@ impl Tracker {
 
     pub fn snapshot(&self) -> Vec<Transition> {
         self.transitions.iter().copied().collect()
+    }
+
+    pub fn observe(&mut self, report: Client) {
+        self.echo.merge(report.echo);
+        for item in report.slow {
+            if self.slow.len() >= SLOW {
+                self.slow.pop_front();
+            }
+            self.slow.push_back(item);
+        }
+    }
+
+    pub fn echo(&self) -> Option<Client> {
+        if self.echo.total.samples == 0 && self.slow.is_empty() {
+            return None;
+        }
+        Some(Client {
+            echo: self.echo,
+            slow: self.slow.iter().copied().collect(),
+        })
     }
 }
 
@@ -132,6 +155,44 @@ impl Host {
 
     pub fn transitions(&self) -> Vec<Transition> {
         self.tracker.snapshot()
+    }
+
+    pub fn echo(&self) -> Option<Client> {
+        self.tracker.echo()
+    }
+
+    pub(super) fn observed(&mut self, report: Client) {
+        self.tracker.observe(report);
+    }
+
+    pub(super) fn status(&mut self, actor: Id, request: u64) -> Result<(), protocol::Failure> {
+        let state = protocol::wire::Diagnostics {
+            instance: self.instance,
+            clients: self.clients.len() as u32,
+            sessions: self.world.snapshot().sessions().count() as u32,
+            panes: self.panes.len() as u32,
+            draining: self.draining,
+            isolated: self.isolated,
+            telemetry: Some(Box::new(self.telemetry())),
+            transitions: self.transitions(),
+            echo: self.echo().map(Box::new),
+            orphans: self.orphans().len() as u32,
+        };
+        self.reply(actor, request, Ok(protocol::Status::Admitted))?;
+        self.deliver(actor, protocol::wire::Message::Status { request, state })?;
+        self.complete(actor, request, Ok(()))
+    }
+
+    pub(super) fn record(
+        &mut self,
+        actor: Id,
+        request: u64,
+        report: Client,
+    ) -> Result<(), protocol::Failure> {
+        report.check()?;
+        self.observed(report);
+        self.reply(actor, request, Ok(protocol::Status::Admitted))?;
+        self.complete(actor, request, Ok(()))
     }
 
     pub(super) fn resized(&mut self, id: Id, before: (Extent, u16, bool), after: (Extent, u16)) {

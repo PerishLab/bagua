@@ -2,7 +2,7 @@
 mod checks;
 
 use super::{
-    ENTER, LEAVE, Metrics,
+    ENTER, Frame, LEAVE, Metrics,
     console::{Handle, State, Writer, apply, mode, open, rename, title},
     output::Output,
 };
@@ -147,6 +147,10 @@ impl Terminal {
 
     pub fn measure(&mut self) -> Metrics {
         self.output.measure()
+    }
+
+    pub fn frame(&mut self) -> Option<Frame> {
+        self.output.frame()
     }
 
     pub fn resized(&mut self) -> bool {

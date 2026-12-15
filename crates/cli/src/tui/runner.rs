@@ -83,6 +83,7 @@ pub(super) struct Runner {
     activity: Option<Instant>,
     counts: [u64; 4],
     measured: client::Metrics,
+    latency: flow::latency::Tracker,
 }
 
 impl Runner {
@@ -123,6 +124,7 @@ impl Runner {
             activity: None,
             counts: [0; 4],
             measured: client::Metrics::default(),
+            latency: flow::latency::Tracker::default(),
         }
     }
 
@@ -182,6 +184,7 @@ impl Runner {
                         return Err(error);
                     }
                     self.presentation.cancel();
+                    self.latency.cancel();
                     if !self.rejoin(terminal, stop)? {
                         break;
                     }
@@ -208,10 +211,17 @@ impl Runner {
             }
             self.sizing()?;
             self.pending()?;
+            self.observe()?;
             self.channel.flush()?;
+            self.latency.flushed(Instant::now());
             self.paint(terminal)?;
             self.copies(terminal);
             terminal.flush()?;
+            if let Some(frame) = terminal.frame()
+                && let Some(slow) = self.latency.written(frame, Instant::now())
+            {
+                crate::observation::event::Scope(self.scope.as_ref()).echo(slow);
+            }
             self.measure(terminal, false);
             if self.leaving.is_some() && self.settled() {
                 break;
@@ -234,15 +244,6 @@ impl Runner {
         Ok(())
     }
 
-    fn copies(&mut self, terminal: &mut Terminal) {
-        while let Some(copy) = self.app.copying() {
-            if !terminal.copy(copy) {
-                break;
-            }
-            self.app.copied();
-        }
-    }
-
     fn receive(&mut self, message: Message) -> Result<(), Error> {
         self.observed(&message);
         if self.mounted(&message)? {
@@ -253,6 +254,7 @@ impl Runner {
         }
         if self.synchronizing(&message)? {
             self.presentation.cancel();
+            self.latency.cancel();
             return Ok(());
         }
         let rejected = self.rejected(&message);
@@ -305,8 +307,7 @@ impl Runner {
         ) {
             self.active();
         }
-        self.presentation
-            .accept(&mut self.app, message, Instant::now())?;
+        self.accept(message)?;
         if rejected {
             self.app
                 .status("Header reservation refused; application layout unchanged");
@@ -314,19 +315,5 @@ impl Runner {
             self.resolve(reason);
         }
         Ok(())
-    }
-
-    fn settled(&self) -> bool {
-        if self.app.copying().is_some() {
-            return false;
-        }
-        match (
-            self.queue.front(),
-            self.jobs.first_key_value(),
-            self.intents.front(),
-        ) {
-            (None, None, None) => self.gate() == intent::Gate::Open,
-            _ => false,
-        }
     }
 }
