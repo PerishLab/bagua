@@ -87,6 +87,13 @@ impl App {
             .or_else(|| self.screens.get(&pane)?.picture())
     }
 
+    pub fn alternate(&self, pane: Id) -> Option<bool> {
+        self.screens
+            .get(&pane)?
+            .picture()
+            .map(|screen| screen.modes.alternate)
+    }
+
     pub(crate) fn cached(
         &self,
         pane: Id,
@@ -216,5 +223,101 @@ impl App {
             self.dirty = true;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Gesture;
+    use protocol::{Command, wire::Message};
+    use terminal::Engine;
+    use workspace::{Axis, Entry, Operation, Ratio, Split, World};
+
+    fn screen(extent: Extent, bytes: &[u8], rev: u64) -> Screen {
+        let mut engine = Engine::new(extent, 0).unwrap();
+        engine.feed(bytes).unwrap();
+        let mut state = Screen::from(&engine.frame());
+        state.revision = terminal::Revision::new(rev);
+        state
+    }
+
+    #[test]
+    fn restore() {
+        let (actor, session) = (Id::new(100).unwrap(), Id::new(1).unwrap());
+        let (full, shrunk) = (
+            Geometry::new(56, 46).unwrap(),
+            Geometry::new(56, 27).unwrap(),
+        );
+        let extent = Extent::new(56, 46).unwrap();
+        let mut world = World::default();
+        let run = |world: &mut World, op| world.apply(actor, op).unwrap();
+        let entry = Entry {
+            name: "w".into(),
+            viewport: full,
+            create: true,
+            observe: false,
+            fixed: false,
+        };
+        run(&mut world, Operation::Enter(entry));
+        run(&mut world, Operation::Window(session));
+        run(&mut world, Operation::Window(session));
+        let [a, b, c] = [Id::new(3), Id::new(5), Id::new(7)].map(Option::unwrap);
+        let mut app = App::new(actor, session, extent);
+        app.catalog(world.snapshot()).unwrap();
+        for (pane, bytes) in [
+            (a, &b"p> "[..]),
+            (b, &b"\x1b[?1049h"[..]),
+            (c, &b"\x1b[?1049h"[..]),
+        ] {
+            app.accept(Message::Screen {
+                pane,
+                state: screen(extent, bytes, 1),
+            })
+            .unwrap();
+        }
+        assert_eq!(
+            (app.alternate(a), app.alternate(b)),
+            (Some(false), Some(true))
+        );
+        let focus = |p| Command::Workspace(Operation::Focus(p));
+        let close = Command::Workspace(Operation::Close(Target::Pane(c)));
+        let resize = |geometry| Operation::Resize { session, geometry };
+        app.resize(Extent::new(56, 27).unwrap());
+        app.shrink(shrunk);
+        assert_eq!(app.restore(&focus(a), true), Some(full));
+        run(&mut world, resize(shrunk));
+        app.catalog(world.snapshot()).unwrap();
+        assert_eq!(
+            (app.restore(&focus(a), false), app.restore(&close, false)),
+            (Some(full), Some(full))
+        );
+        assert_eq!(
+            (app.restore(&focus(b), false), app.restore(&focus(c), false)),
+            (None, None)
+        );
+        run(&mut world, resize(full));
+        run(&mut world, Operation::Focus(a));
+        app.catalog(world.snapshot()).unwrap();
+        app.accept(Message::Screen {
+            pane: a,
+            state: screen(extent, b"ok", 10),
+        })
+        .unwrap();
+        assert!(app.projecting() && app.deferring());
+        assert_eq!(app.paint().unwrap().extent.width(), 56);
+        run(&mut world, resize(shrunk));
+        let split = Split {
+            axis: Axis::Columns,
+            ratio: Ratio::default(),
+        };
+        run(&mut world, Operation::Split { pane: b, split });
+        app.catalog(world.snapshot()).unwrap();
+        assert_eq!(app.restore(&focus(b), false), None);
+        app.handle(Gesture::Automatic).unwrap();
+        assert_eq!(app.restore(&focus(a), false), None);
+        app.shrink(shrunk);
+        app.resize(Extent::new(80, 27).unwrap());
+        assert_eq!(app.restore(&focus(a), false), None);
     }
 }

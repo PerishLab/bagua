@@ -21,6 +21,7 @@ pub struct App {
     pub(super) catalog: Option<Snapshot>,
     screens: BTreeMap<Id, install::View>,
     pub(super) viewport: Extent,
+    pub(super) ceiling: Option<workspace::Geometry>,
     pub(super) offset: Point,
     pub(super) selection: Option<crate::select::Selection>,
     pub(super) clipboard: String,
@@ -57,6 +58,7 @@ impl App {
             actor,
             session,
             viewport: bounded(viewport),
+            ceiling: None,
             catalog: None,
             screens: BTreeMap::new(),
             offset: Point::default(),
@@ -148,6 +150,12 @@ impl App {
 
     pub fn resize(&mut self, extent: Extent) {
         self.viewport = bounded(extent);
+        let geometry = self.geometry();
+        if let Some(ceiling) = self.ceiling
+            && (ceiling.columns() != geometry.columns() || geometry.rows() >= ceiling.rows())
+        {
+            self.ceiling = None;
+        }
         self.clamp();
         self.dirty = true;
     }
@@ -225,6 +233,7 @@ impl App {
             .find(|session| session.id() == self.session)
         else {
             self.done = true;
+            self.ceiling = None;
             self.screens.clear();
             self.records.clear();
             self.faults.clear();
@@ -236,6 +245,7 @@ impl App {
         if session.viewport(self.actor).is_none() {
             self.done = true;
         }
+        self.reconcile(session);
         let mut extents = BTreeMap::new();
         for window in session.windows() {
             for placement in window.placements(session.canvas())? {
@@ -283,6 +293,22 @@ impl App {
         }
         self.dirty = true;
         Ok(())
+    }
+
+    fn reconcile(&mut self, session: &Session) {
+        let Some(ceiling) = self.ceiling else {
+            return;
+        };
+        if session.controller() != Some(self.actor)
+            || !matches!(session.sizing(), workspace::Sizing::Automatic(_))
+        {
+            self.ceiling = None;
+            return;
+        }
+        let current = session.geometry();
+        if ceiling.columns() != current.columns() || current.rows() > ceiling.rows() {
+            self.ceiling = None;
+        }
     }
 }
 
