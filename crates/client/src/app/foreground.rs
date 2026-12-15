@@ -100,7 +100,7 @@ impl App {
         }
     }
 
-    pub(crate) fn observed(&self, pane: Id) -> Option<&Foreground> {
+    pub fn observed(&self, pane: Id) -> Option<&Foreground> {
         if !self.running(pane) {
             return None;
         }
@@ -111,5 +111,82 @@ impl App {
             return None;
         }
         record.state.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::App;
+    use protocol::wire::Foreground;
+    use std::time::{Duration, Instant, UNIX_EPOCH};
+    use workspace::{Geometry, Id, Operation, State, World};
+
+    fn running() -> (App, World, Id) {
+        let geometry = Geometry::new(80, 24).unwrap();
+        let actor = Id::new(100).unwrap();
+        let mut world = World::default();
+        let created = world.create(geometry).unwrap();
+        world
+            .apply(
+                actor,
+                Operation::Join {
+                    session: created.session,
+                    viewport: geometry,
+                },
+            )
+            .unwrap();
+        world
+            .apply(
+                actor,
+                Operation::Acquire {
+                    session: created.session,
+                    fixed: None,
+                },
+            )
+            .unwrap();
+        world.observe(created.pane, State::Running).unwrap();
+        let mut app = App::new(
+            actor,
+            created.session,
+            terminal::Extent::new(80, 24).unwrap(),
+        );
+        app.catalog(world.snapshot()).unwrap();
+        (app, world, created.pane)
+    }
+
+    fn state() -> Foreground {
+        Foreground {
+            pid: 10,
+            session: 10,
+            started: 1,
+            command: "sh".into(),
+            cwd: "/safe/path".into(),
+        }
+    }
+
+    #[test]
+    fn fresh() {
+        let (mut app, _, pane) = running();
+        let now = Instant::now();
+        app.tick(now, UNIX_EPOCH);
+        assert!(app.observed(pane).is_none());
+        app.context(pane, Some(state()), now).unwrap();
+        assert_eq!(app.observed(pane).unwrap().cwd, "/safe/path");
+        app.tick(now + Duration::from_secs(29), UNIX_EPOCH);
+        assert!(app.observed(pane).is_some());
+        app.tick(now + Duration::from_secs(30), UNIX_EPOCH);
+        assert!(app.observed(pane).is_none());
+    }
+
+    #[test]
+    fn stopped() {
+        let (mut app, mut world, pane) = running();
+        let now = Instant::now();
+        app.tick(now, UNIX_EPOCH);
+        app.context(pane, Some(state()), now).unwrap();
+        world.observe(pane, State::Exited(Some(0))).unwrap();
+        app.catalog(world.snapshot()).unwrap();
+        app.retain();
+        assert!(app.observed(pane).is_none());
     }
 }

@@ -1,4 +1,5 @@
 mod proc;
+mod query;
 mod tree;
 
 use super::handle::Handle;
