@@ -142,8 +142,6 @@ fn enter() {
         Command::Send { pane, input: protocol::Input::Text(text) }
         if pane == Id::new(4).unwrap() && text == "printf"
     ));
-    runner.pending().unwrap();
-    runner.channel.flush().unwrap();
     assert!(matches!(
         wire.take().unwrap().command,
         Command::Send { pane, input: protocol::Input::Key(terminal::Key::Enter) }
