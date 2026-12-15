@@ -3,7 +3,10 @@ use crate::{
     error::Error,
     tui::queue::{Queued, weight},
 };
-use protocol::{Command, Failure, wire::Foreground};
+use protocol::{
+    Command, Failure,
+    wire::{Foreground, Program},
+};
 use workspace::{Id, Operation, Target};
 
 impl Runner {
@@ -30,6 +33,9 @@ impl Runner {
             && queued.cwd.is_none()
             && let Some(pane) = queued.source
         {
+            if let Some(cwd) = reuse(self.app.observed(pane), &self.program) {
+                return self.submit(queued.command, Job::Spawn(Some(cwd)));
+            }
             if self
                 .jobs
                 .values()
@@ -151,5 +157,82 @@ impl Runner {
             }
         }
         Ok(())
+    }
+}
+
+fn reuse(state: Option<&Foreground>, program: &Option<Program>) -> Option<String> {
+    let state = state?;
+    if state.pid == 0 || state.session == 0 || state.started == 0 {
+        return None;
+    }
+    if state.cwd.len() > 4096 || state.command.len() > 256 {
+        return None;
+    }
+    if !crate::config::directory(&state.cwd) {
+        return None;
+    }
+    if let Some(mut program) = program.clone() {
+        program.cwd = state.cwd.clone();
+        crate::config::verify(&program).ok()?;
+    }
+    Some(state.cwd.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Foreground, Program, reuse};
+    use std::collections::BTreeMap;
+
+    fn state(cwd: &str) -> Foreground {
+        Foreground {
+            pid: 1,
+            session: 1,
+            started: 1,
+            command: "sh".into(),
+            cwd: cwd.into(),
+        }
+    }
+
+    fn cwd() -> &'static str {
+        if cfg!(windows) { r"C:\" } else { "/" }
+    }
+
+    fn program() -> Program {
+        let executable = if cfg!(windows) {
+            r"C:\Windows\System32\cmd.exe"
+        } else {
+            "/bin/sh"
+        };
+        Program {
+            executable: executable.into(),
+            arguments: Vec::new(),
+            cwd: cwd().into(),
+            environment: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn fresh() {
+        let cwd = cwd();
+        assert_eq!(reuse(Some(&state(cwd)), &None).as_deref(), Some(cwd));
+        assert_eq!(
+            reuse(Some(&state(cwd)), &Some(program())).as_deref(),
+            Some(cwd)
+        );
+    }
+
+    #[test]
+    fn invalid() {
+        let mut missing = state(cwd());
+        missing.pid = 0;
+        assert!(reuse(Some(&missing), &None).is_none());
+        assert!(reuse(Some(&state("relative")), &None).is_none());
+        assert!(reuse(None, &None).is_none());
+        let mut long = state(cwd());
+        long.cwd = "x".repeat(4097);
+        assert!(reuse(Some(&long), &None).is_none());
+        let mut command = state(cwd());
+        command.command = "x".repeat(257);
+        assert!(reuse(Some(&command), &None).is_none());
     }
 }

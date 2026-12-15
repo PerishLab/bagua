@@ -1,42 +1,11 @@
-use super::{super::handle::Handle, proc::Target};
+use super::{
+    proc::Target,
+    query::{CAP, Node, listed},
+};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
-    mem::{size_of, zeroed},
 };
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
-
-const CAP: usize = 256;
-const WIDE: usize = 260;
-
-struct Node {
-    pid: u32,
-    parent: u32,
-    wide: [u16; WIDE],
-    length: usize,
-}
-
-impl Node {
-    fn from(entry: &PROCESSENTRY32W) -> Self {
-        let length = entry
-            .szExeFile
-            .iter()
-            .position(|code| *code == 0)
-            .unwrap_or(entry.szExeFile.len());
-        Self {
-            pid: entry.th32ProcessID,
-            parent: entry.th32ParentProcessID,
-            wide: entry.szExeFile,
-            length,
-        }
-    }
-
-    fn text(&self) -> &[u16] {
-        &self.wide[..self.length]
-    }
-}
 
 struct Best {
     depth: usize,
@@ -46,7 +15,7 @@ struct Best {
 }
 
 pub(super) fn select(root: u32, baseline: u64) -> io::Result<(Target, Option<String>)> {
-    let nodes = snapshot()?;
+    let nodes = listed().unwrap_or_default();
     let candidates = descendants(&nodes, root);
     let mut best: Option<Best> = None;
     for (index, depth) in candidates {
@@ -83,23 +52,6 @@ pub(super) fn select(root: u32, baseline: u64) -> io::Result<(Target, Option<Str
             Ok((Target::open(root)?, image))
         }
     }
-}
-
-fn snapshot() -> io::Result<Vec<Node>> {
-    let handle = Handle::new(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) })?;
-    let mut entry: PROCESSENTRY32W = unsafe { zeroed() };
-    entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-    let mut items = Vec::new();
-    if unsafe { Process32FirstW(handle.raw(), &mut entry) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    loop {
-        items.push(Node::from(&entry));
-        if unsafe { Process32NextW(handle.raw(), &mut entry) } == 0 {
-            break;
-        }
-    }
-    Ok(items)
 }
 
 fn exe(wide: &[u16]) -> Option<String> {
@@ -152,7 +104,7 @@ fn descendants(nodes: &[Node], root: u32) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CAP, Node, WIDE, console, descendants, exe};
+    use super::{super::query::WIDE, CAP, Node, console, descendants, exe};
 
     fn make(pid: u32, parent: u32, name: &str) -> Node {
         let mut wide = [0u16; WIDE];
