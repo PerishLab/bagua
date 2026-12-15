@@ -1,3 +1,4 @@
+mod trace;
 use super::Host;
 use protocol::wire::{Client, Echo, Slow, Telemetry, Transition};
 use std::{
@@ -5,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use terminal::Extent;
+pub(super) use trace::{Change, Trace};
 use workspace::Id;
 
 const TRANSITIONS: usize = 16;
@@ -28,6 +30,24 @@ pub(super) struct Tracker {
     transitions: VecDeque<Transition>,
     echo: Echo,
     slow: VecDeque<Slow>,
+    inputs: VecDeque<protocol::wire::Trace>,
+}
+
+fn retain<T>(items: &mut VecDeque<T>, item: T, pane: impl Fn(&T) -> u64) {
+    if items.len() >= SLOW {
+        let mut counts = std::collections::BTreeMap::new();
+        for sample in items.iter() {
+            *counts.entry(pane(sample)).or_insert(0usize) += 1;
+        }
+        let most = counts.values().max().copied().unwrap_or_default();
+        if let Some(index) = items
+            .iter()
+            .position(|sample| counts[&pane(sample)] == most)
+        {
+            items.remove(index);
+        }
+    }
+    items.push_back(item);
 }
 
 impl Tracker {
@@ -75,10 +95,7 @@ impl Tracker {
     pub fn observe(&mut self, report: Client) {
         self.echo.merge(report.echo);
         for item in report.slow {
-            if self.slow.len() >= SLOW {
-                self.slow.pop_front();
-            }
-            self.slow.push_back(item);
+            retain(&mut self.slow, item, |sample| sample.pane);
         }
     }
 
@@ -90,32 +107,6 @@ impl Tracker {
             echo: self.echo,
             slow: self.slow.iter().copied().collect(),
         })
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Trace {
-    Admitted {
-        actor: Id,
-        request: u64,
-        at: Instant,
-    },
-    Written {
-        actor: Id,
-        at: Instant,
-    },
-    Ingested {
-        actor: Id,
-        at: Instant,
-    },
-}
-
-impl Trace {
-    pub(super) fn expired(&self, now: Instant) -> bool {
-        let since = match *self {
-            Self::Admitted { at, .. } | Self::Written { at, .. } | Self::Ingested { at, .. } => at,
-        };
-        now.saturating_duration_since(since) >= EXPIRY
     }
 }
 
@@ -192,8 +183,15 @@ impl Host {
         self.tracker.observe(report);
     }
 
-    pub(super) fn status(&mut self, actor: Id, request: u64) -> Result<(), protocol::Failure> {
-        let state = protocol::wire::Diagnostics {
+    pub(super) fn status(
+        &mut self,
+        actor: Id,
+        request: u64,
+        extended: bool,
+    ) -> Result<(), protocol::Failure> {
+        let mut state = protocol::wire::Diagnostics {
+            profiles: Vec::new(),
+            inputs: Vec::new(),
             instance: self.instance,
             clients: self.clients.len() as u32,
             sessions: self.world.snapshot().sessions().count() as u32,
@@ -206,6 +204,14 @@ impl Host {
             orphans: self.orphans().len() as u32,
         };
         self.reply(actor, request, Ok(protocol::Status::Admitted))?;
+        if extended {
+            state.profiles = self
+                .panes
+                .iter()
+                .map(|(id, pane)| pane.summary(*id))
+                .collect();
+            state.inputs = self.tracker.inputs.iter().copied().collect();
+        }
         self.deliver(actor, protocol::wire::Message::Status { request, state })?;
         self.complete(actor, request, Ok(()))
     }
@@ -244,13 +250,17 @@ impl Host {
         pane.burst = Some(Burst::new(now, record));
     }
 
-    pub(super) fn framed(&mut self, id: Id, actor: Id, holding: bool) {
+    pub(super) fn framed(&mut self, id: Id, actor: Id, change: Option<Change>) {
         let now = Instant::now();
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
-        if !holding {
-            pane.published(actor, now, &mut self.telemetry.pty);
+        pane.profile.published = pane.profile.published.saturating_add(1);
+        if let Some(change) = change
+            && let Some(mut sample) = pane.published(actor, now, &mut self.telemetry.pty, change)
+        {
+            sample.pane = id.value();
+            retain(&mut self.tracker.inputs, sample, |sample| sample.pane);
         }
         let Some(burst) = &mut pane.burst else {
             return;
@@ -272,22 +282,6 @@ impl Host {
 }
 
 impl super::pane::Pane {
-    pub(super) fn published(&mut self, actor: Id, now: Instant, metrics: &mut protocol::wire::Pty) {
-        let Some(Trace::Ingested { actor: target, at }) = self.trace else {
-            return;
-        };
-        if target != actor {
-            return;
-        }
-        self.trace = None;
-        if now.saturating_duration_since(at) >= EXPIRY {
-            return;
-        }
-        metrics
-            .publish
-            .record(micros(now.saturating_duration_since(at)));
-    }
-
     pub(super) fn record(&mut self, now: Instant, bytes: u64, counts: [u64; 3]) {
         let cursor = self.engine.position().y;
         let Some(burst) = &mut self.burst else {

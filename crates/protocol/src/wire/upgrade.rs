@@ -1,4 +1,4 @@
-use super::{Client, Telemetry, Transition};
+use super::{Client, Histogram, Telemetry, Transition};
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: u64 = 0x6261_6775_615f_000e;
@@ -70,10 +70,49 @@ pub struct Diagnostics {
     pub telemetry: Option<Box<Telemetry>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<Transition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<Profile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Trace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo: Option<Box<Client>>,
     #[serde(default, skip_serializing_if = "zero")]
     pub orphans: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Profile {
+    pub pane: u64,
+    pub alternate: bool,
+    pub synchronized: bool,
+    pub reads: u64,
+    pub rx: u64,
+    pub revisions: u64,
+    pub published: u64,
+    pub holds: u64,
+    pub timeouts: u64,
+    pub write: Histogram,
+    pub response: Histogram,
+    pub publish: Histogram,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Trace {
+    pub pane: u64,
+    pub alternate: bool,
+    pub synchronized: bool,
+    pub write: u64,
+    #[serde(rename = "first")]
+    pub response: u64,
+    pub visible: u64,
+    pub held: u64,
+    pub reads: u64,
+    pub bytes: u64,
+    pub frames: u64,
+    pub rows: u16,
+    pub screen: bool,
 }
 
 fn zero(value: &u32) -> bool {

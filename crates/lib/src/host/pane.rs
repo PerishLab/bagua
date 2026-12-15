@@ -1,3 +1,4 @@
+mod cache;
 mod replay;
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,7 @@ pub(super) enum Source {
 pub(super) struct Baseline {
     pub revision: Revision,
     pub extent: Extent,
+    pub cursor: Point,
     pub alternate: bool,
     pub links: Vec<String>,
 }
@@ -35,6 +37,7 @@ impl Baseline {
 pub(super) struct Cached {
     pub revision: Revision,
     pub base: Option<Revision>,
+    pub change: super::metrics::Change,
     pub patch: Option<Arc<[u8]>>,
     pub screen: Option<Arc<[u8]>>,
 }
@@ -82,6 +85,7 @@ pub(super) struct Pane {
     pub staged: Option<Snapshot>,
     pub resized: Option<Instant>,
     pub burst: Option<super::metrics::Burst>,
+    pub profile: wire::Profile,
     pub trace: Option<super::metrics::Trace>,
 }
 
@@ -120,65 +124,13 @@ impl Pane {
             resized: None,
             burst: None,
             trace: None,
+            profile: wire::Profile::default(),
         })
     }
 
     pub fn reset(&mut self) {
         self.baseline = None;
         self.cached = None;
-    }
-
-    pub fn prepare(&mut self, id: Id, telemetry: &mut wire::Telemetry) -> Result<(), Failure> {
-        let now = self.engine.revision();
-        if self
-            .cached
-            .as_ref()
-            .is_some_and(|item| item.revision == now)
-        {
-            return Ok(());
-        }
-        let started = Instant::now();
-        let snapshot = self.engine.frame();
-        let patch = self.delta(&snapshot);
-        let full = patch.is_none().then(|| self.screen(&snapshot));
-        telemetry
-            .terminal
-            .snapshot
-            .record(super::metrics::micros(started.elapsed()));
-        let started = Instant::now();
-        let (base, patch) = match patch {
-            Some(state) => {
-                let base = state.base;
-                let encoded = wire::encode(&Message::Patch { pane: id, state }, wire::FRAME)?;
-                (Some(base), Some(Arc::from(encoded)))
-            }
-            None => (None, None),
-        };
-        let screen = match full {
-            Some(state) => {
-                let encoded = wire::encode(&Message::Screen { pane: id, state }, wire::FRAME)?;
-                Some(Arc::from(encoded))
-            }
-            None => None,
-        };
-        telemetry
-            .ipc
-            .frame
-            .record(super::metrics::micros(started.elapsed()));
-        self.engine.settle();
-        self.baseline = Some(Baseline {
-            revision: now,
-            extent: snapshot.extent(),
-            alternate: snapshot.modes().alternate,
-            links: snapshot.links(),
-        });
-        self.cached = Some(Cached {
-            revision: now,
-            base,
-            patch,
-            screen,
-        });
-        Ok(())
     }
 
     pub fn frame(

@@ -1222,6 +1222,20 @@ Latency percentiles use the histogram and peak for each activity window.
 Idle periods do not emit empty windows. An orderly exit flushes the last
 active window. The host telemetry returned by `status` stays cumulative.
 
+In `bagua --json status`, `Status.state.profiles` reports per-pane PTY reads,
+bytes, revisions, publications, DEC 2026 holds and forced releases, plus write,
+response and first-publication histograms. `inputs` retains up to 16 samples
+taking at least 20 ms from admission to a visible publication for the sender.
+Times are in microseconds. `write` runs from admission to write completion.
+`first` and `visible` both start at write completion and end at the first PTY
+bytes and first queued screen or patch with changed rows or cursor position,
+respectively. Empty stationary patches count toward `frames`. `held` includes
+synchronization and replay holds. These observations cannot establish when
+the application processed the input or when the client displayed the frame.
+Empty lists are omitted. Compact Wire 14 status requests retain the old
+response shape for strict readers. Extended requests use the existing
+Wire 14 JSON fallback so older hosts can still answer them.
+
 The shared Locus reporter keeps its bounded spool under
 `$XDG_STATE_HOME/bagua/locus`, or `$HOME/.local/state/bagua/locus`. The final directory
 must be canonical, owned by the current user and private (0700). A pre-existing

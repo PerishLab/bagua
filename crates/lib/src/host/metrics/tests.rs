@@ -142,6 +142,15 @@ fn transitions() {
     )
     .unwrap();
     assert!(legacy.transitions.is_empty());
+    assert!(legacy.profiles.is_empty() && legacy.inputs.is_empty());
+    let start = Instant::now() - Duration::from_millis(30);
+    let target = host.panes.get_mut(&pane).unwrap();
+    target.admitted((actor, 7), start);
+    target.written((actor, 7), start, &mut host.telemetry.pty);
+    target
+        .ingest(b"x", start + Duration::from_micros(42), &mut host.telemetry)
+        .unwrap();
+    host.framed(pane, actor, Some(Change::Screen(6)));
 
     let probe = host.connect().unwrap();
     host.submit(probe, Request::identified(1, Command::Status).unwrap())
@@ -152,6 +161,16 @@ fn transitions() {
         let message: Message = protocol::wire::unpack(&bytes[4..]).unwrap();
         if let Message::Status { state, .. } = message {
             assert_eq!(state.transitions.len(), TRANSITIONS);
+            assert_eq!(state.profiles[0].pane, pane.value());
+            assert!(state.profiles[0].published > 0);
+            assert!(state.profiles[0].revisions > 0);
+            assert_eq!(state.inputs[0].response, 42);
+            assert_eq!(state.inputs[0].pane, pane.value());
+            assert!(state.inputs[0].screen);
+            assert_eq!(
+                serde_json::to_value(&state).unwrap()["inputs"][0]["first"],
+                42
+            );
             seen = true;
         }
         host.consume(probe, count);
@@ -258,3 +277,5 @@ fn echo() {
     };
     assert!(oversized.check().is_err());
 }
+
+mod samples;

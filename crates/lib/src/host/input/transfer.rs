@@ -1,12 +1,6 @@
 use super::{Completion, Failure, Pane, Transfer};
-use crate::host::{
-    metrics::{Trace, micros},
-    pane::Source,
-};
-use std::time::{Duration, Instant};
-use workspace::Id;
-
-const EXPIRY: Duration = Duration::from_secs(2);
+use crate::host::pane::Source;
+use std::time::Instant;
 
 impl Pane {
     pub(super) fn collect(
@@ -101,61 +95,6 @@ impl Pane {
             }
         }
     }
-
-    pub(in crate::host) fn admitted(&mut self, key: (Id, u64), now: Instant) {
-        if self.trace.is_none_or(|trace| trace.expired(now)) {
-            self.trace = Some(Trace::Admitted {
-                actor: key.0,
-                request: key.1,
-                at: now,
-            });
-        }
-    }
-
-    pub(in crate::host) fn written(
-        &mut self,
-        key: (Id, u64),
-        now: Instant,
-        metrics: &mut protocol::wire::Pty,
-    ) {
-        let Some(Trace::Admitted { actor, request, at }) = self.trace else {
-            return;
-        };
-        if (actor, request) != key {
-            return;
-        }
-        if now.saturating_duration_since(at) >= EXPIRY {
-            self.trace = None;
-            return;
-        }
-        metrics
-            .write
-            .record(micros(now.saturating_duration_since(at)));
-        self.trace = Some(Trace::Written { actor, at: now });
-    }
-
-    pub(in crate::host) fn failed(&mut self, key: (Id, u64)) {
-        if matches!(
-            self.trace,
-            Some(Trace::Admitted { actor, request, .. }) if (actor, request) == key
-        ) {
-            self.trace = None;
-        }
-    }
-
-    pub(in crate::host) fn responded(&mut self, now: Instant, metrics: &mut protocol::wire::Pty) {
-        let Some(Trace::Written { actor, at }) = self.trace else {
-            return;
-        };
-        if now.saturating_duration_since(at) >= EXPIRY {
-            self.trace = None;
-            return;
-        }
-        metrics
-            .response
-            .record(micros(now.saturating_duration_since(at)));
-        self.trace = Some(Trace::Ingested { actor, at: now });
-    }
 }
 
 #[cfg(test)]
@@ -219,7 +158,12 @@ mod tests {
             ),
             (1, 1, 1)
         );
-        pane.published(actor, Instant::now(), &mut metrics.pty);
+        pane.published(
+            actor,
+            Instant::now(),
+            &mut metrics.pty,
+            crate::host::metrics::Change::Screen(24),
+        );
         assert_eq!(metrics.pty.publish.samples, 1);
 
         pane.admitted((actor, 2), Instant::now());
@@ -239,7 +183,12 @@ mod tests {
             (metrics.pty.write.samples, metrics.pty.response.samples),
             (2, 2)
         );
-        pane.published(actor, Instant::now(), &mut metrics.pty);
+        pane.published(
+            actor,
+            Instant::now(),
+            &mut metrics.pty,
+            crate::host::metrics::Change::Screen(24),
+        );
         assert_eq!(metrics.pty.publish.samples, 2);
         drop(ready);
         drop(pane);

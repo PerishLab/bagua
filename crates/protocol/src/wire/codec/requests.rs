@@ -65,7 +65,7 @@ impl Pack for Request {
                 writer.header(self);
                 Ok(())
             }
-            Command::Status => {
+            Command::Legacy => {
                 writer.byte(0x07);
                 writer.header(self);
                 Ok(())
@@ -105,7 +105,7 @@ impl Unpack for Request {
             0x04 => Command::Inspect(reader.identity()?),
             0x05 => Command::Describe(reader.identity()?),
             0x06 => Command::Capabilities,
-            0x07 => Command::Status,
+            0x07 => Command::Legacy,
             0x08 => Command::Shutdown,
             _ => return Err(Failure::Payload),
         };
