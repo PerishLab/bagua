@@ -1,14 +1,16 @@
 use super::{App, validate};
 use protocol::{
     Failure, Frame, Packet, Replica, Update,
-    wire::{Patch, Screen},
+    wire::{Patch, Screen, Span},
 };
-use terminal::Extent;
+use std::{cell::RefCell, sync::Arc};
+use terminal::{Cell, Extent};
 use workspace::{Geometry, Id, Target};
 
 pub(super) struct View {
     replica: Replica<Screen>,
     current: bool,
+    cache: RefCell<Vec<Option<Arc<str>>>>,
 }
 
 impl View {
@@ -22,6 +24,44 @@ impl View {
 
     pub(super) fn picture(&self) -> Option<&Screen> {
         self.replica.state()
+    }
+
+    fn clear(&self) {
+        self.cache.borrow_mut().clear();
+    }
+
+    fn invalidate(&self, spans: &[Span]) {
+        let mut cache = self.cache.borrow_mut();
+        for span in spans {
+            if let Some(slot) = cache.get_mut(usize::from(span.row)) {
+                *slot = None;
+            }
+        }
+    }
+
+    fn row(
+        &self,
+        index: usize,
+        encode: impl FnOnce(&[Cell], &[String]) -> String,
+    ) -> Option<Arc<str>> {
+        let screen = self.picture()?;
+        let width = usize::from(screen.extent.width());
+        let height = usize::from(screen.extent.height());
+        if index >= height {
+            return None;
+        }
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() != height {
+            cache.clear();
+            cache.resize(height, None);
+        }
+        if let Some(encoded) = &cache[index] {
+            return Some(Arc::clone(encoded));
+        }
+        let slice = screen.cells.get(index * width..(index + 1) * width)?;
+        let encoded: Arc<str> = encode(slice, &screen.links).into();
+        cache[index] = Some(Arc::clone(&encoded));
+        Some(encoded)
     }
 }
 
@@ -45,6 +85,18 @@ impl App {
     pub(crate) fn painted(&self, pane: Id) -> Option<&Screen> {
         self.screen(pane)
             .or_else(|| self.screens.get(&pane)?.picture())
+    }
+
+    pub(crate) fn cached(
+        &self,
+        pane: Id,
+        row: usize,
+        encode: impl FnOnce(&[Cell], &[String]) -> String,
+    ) -> Option<Arc<str>> {
+        if self.selection.as_ref().is_some_and(|s| s.pane == pane) || self.history(pane).is_some() {
+            return None;
+        }
+        self.screens.get(&pane)?.row(row, encode)
     }
 
     pub fn missing(&self) -> Vec<Id> {
@@ -96,6 +148,7 @@ impl App {
         let view = self.screens.entry(pane).or_insert_with(|| View {
             replica: Replica::new(Target::Pane(pane)),
             current: false,
+            cache: RefCell::new(Vec::new()),
         });
         if view
             .replica
@@ -108,6 +161,7 @@ impl App {
             Packet::<_, ()>::Snapshot(Frame::snapshot(Target::Pane(pane), screen)),
             |_, ()| Err(Failure::Baseline),
         )?;
+        view.clear();
         view.current = true;
         if visible {
             self.dirty = true;
@@ -152,17 +206,11 @@ impl App {
             base: Some(state.base),
             revision: state.revision,
         };
-        view.replica.apply(
-            Packet::Delta {
-                update,
-                change: state,
-            },
-            |current, delta| {
-                let next = delta.apply(current)?;
-                validate::screen(&next)?;
-                Ok(next)
-            },
-        )?;
+        view.replica.update(update, &state, |current, delta| {
+            validate::apply(current, delta)?;
+            delta.update(current)
+        })?;
+        view.invalidate(&state.rows);
         view.current = true;
         if visible && visual {
             self.dirty = true;

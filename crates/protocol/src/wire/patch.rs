@@ -67,4 +67,41 @@ impl Patch {
             links: current.links.clone(),
         })
     }
+
+    pub fn update(&self, current: &mut Screen) -> Result<(), Failure> {
+        if self.revision <= self.base {
+            return Err(Failure::Payload);
+        }
+        if current.revision != self.base || current.extent != self.extent {
+            return Err(Failure::Baseline);
+        }
+        let width = usize::from(self.extent.width());
+        let height = usize::from(self.extent.height());
+        let total = width.checked_mul(height).ok_or(Failure::Payload)?;
+        if self.wrapped.len() != height || current.cells.len() != total {
+            return Err(Failure::Payload);
+        }
+        for span in &self.rows {
+            let row = usize::from(span.row);
+            let start = usize::from(span.start);
+            let end = start
+                .checked_add(span.cells.len())
+                .ok_or(Failure::Payload)?;
+            if row >= height || end > width {
+                return Err(Failure::Payload);
+            }
+        }
+        for span in &self.rows {
+            let offset = usize::from(span.row) * width + usize::from(span.start);
+            current.cells[offset..offset + span.cells.len()].copy_from_slice(&span.cells);
+        }
+        current.bytes = self.bytes;
+        current.unsupported = self.unsupported;
+        current.bells = self.bells;
+        current.revision = self.revision;
+        current.cursor = self.cursor;
+        current.modes = self.modes;
+        current.wrapped.clone_from(&self.wrapped);
+        Ok(())
+    }
 }

@@ -85,6 +85,58 @@ pub(super) fn patch(patch: &Patch) -> Result<(), Failure> {
     Ok(())
 }
 
+pub(super) fn apply(current: &Screen, patch: &Patch) -> Result<(), Failure> {
+    if current.revision != patch.base || current.extent != patch.extent {
+        return Err(Failure::Baseline);
+    }
+    let width = usize::from(patch.extent.width());
+    let height = usize::from(patch.extent.height());
+    if current.cells.len() != width * height {
+        return Err(Failure::Payload);
+    }
+    let mut touched = Vec::with_capacity(patch.rows.len());
+    for span in &patch.rows {
+        for cell in &span.cells {
+            if cell
+                .link
+                .is_some_and(|slot| usize::from(slot.get()) > current.links.len())
+            {
+                return Err(Failure::Payload);
+            }
+        }
+        touched.push(span.row);
+    }
+    touched.sort_unstable();
+    touched.dedup();
+    let mut scratch = Vec::with_capacity(width);
+    for row in touched {
+        let base = usize::from(row) * width;
+        scratch.clear();
+        scratch.extend_from_slice(&current.cells[base..base + width]);
+        for span in &patch.rows {
+            if span.row == row {
+                let start = usize::from(span.start);
+                scratch[start..start + span.cells.len()].copy_from_slice(&span.cells);
+            }
+        }
+        for (col, cell) in scratch.iter().enumerate() {
+            match cell.width {
+                0 if col == 0 || scratch[col - 1].width != 2 || !cell.text.is_empty() => {
+                    return Err(Failure::Payload);
+                }
+                2 if col + 1 == width
+                    || scratch[col + 1].width != 0
+                    || scratch[col + 1].link != cell.link =>
+                {
+                    return Err(Failure::Payload);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn catalog(snapshot: &Snapshot) -> Result<(), Failure> {
     if snapshot.sessions().count() > 32 {
         return Err(Failure::Capacity);
