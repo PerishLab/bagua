@@ -169,8 +169,14 @@ impl Runner {
         self.app.resize(extent);
     }
 
+    fn unobserved(&self) -> bool {
+        self.watermark
+            .is_some_and(|rev| self.app.revision().is_none_or(|cur| cur < rev))
+    }
+
     fn resizing(&self) -> bool {
-        self.jobs.values().any(|job| matches!(job, Job::Resize))
+        self.unobserved()
+            || self.jobs.values().any(|job| matches!(job, Job::Resize))
             || self
                 .queue
                 .iter()
@@ -178,12 +184,7 @@ impl Runner {
     }
 
     fn synced(&self) -> bool {
-        let settled = self
-            .watermark
-            .is_none_or(|rev| self.app.revision().is_some_and(|cur| cur >= rev));
-        settled
-            && self.queue.is_empty()
-            && !self.jobs.values().any(|job| matches!(job, Job::Resize))
+        !self.resizing() && self.queue.is_empty()
     }
 
     pub(super) fn report(&mut self) -> Result<(), Error> {

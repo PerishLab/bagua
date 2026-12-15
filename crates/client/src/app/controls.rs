@@ -212,10 +212,7 @@ impl App {
                 else {
                     return false;
                 };
-                if Some(window.id()) == session.selected() || window.panes().count() != 1 {
-                    return false;
-                }
-                !self.alternate(*pane).unwrap_or(false)
+                Some(window.id()) != session.selected() && window.panes().count() == 1
             }
             Operation::Window(id) => *id == self.session,
             Operation::Close(Target::Pane(pane)) => {
@@ -234,7 +231,7 @@ impl App {
                 else {
                     return false;
                 };
-                next.panes().count() == 1 && !self.alternate(next.focus()).unwrap_or(false)
+                next.panes().count() == 1
             }
             _ => false,
         }

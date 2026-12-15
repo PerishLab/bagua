@@ -87,13 +87,6 @@ impl App {
             .or_else(|| self.screens.get(&pane)?.picture())
     }
 
-    pub fn alternate(&self, pane: Id) -> Option<bool> {
-        self.screens
-            .get(&pane)?
-            .picture()
-            .map(|screen| screen.modes.alternate)
-    }
-
     pub(crate) fn cached(
         &self,
         pane: Id,
@@ -276,10 +269,6 @@ mod tests {
             })
             .unwrap();
         }
-        assert_eq!(
-            (app.alternate(a), app.alternate(b)),
-            (Some(false), Some(true))
-        );
         let focus = |p| Command::Workspace(Operation::Focus(p));
         let close = Command::Workspace(Operation::Close(Target::Pane(c)));
         let resize = |geometry| Operation::Resize { session, geometry };
@@ -294,7 +283,7 @@ mod tests {
         );
         assert_eq!(
             (app.restore(&focus(b), false), app.restore(&focus(c), false)),
-            (None, None)
+            (Some(full), None)
         );
         run(&mut world, resize(full));
         run(&mut world, Operation::Focus(a));

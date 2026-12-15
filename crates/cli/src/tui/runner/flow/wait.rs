@@ -254,13 +254,12 @@ mod tests {
         let mut conn = Connection::connect(&path).unwrap();
         let mut mon = Connection::connect(&path).unwrap();
         let _ = (conn.receive().unwrap(), mon.receive().unwrap());
-        let full = Geometry::new(56, 46).unwrap();
-        let shrunk = Geometry::new(56, 27).unwrap();
-        let sid = Id::new(1).unwrap();
+        let g = |h| Geometry::new(56, h).unwrap();
+        let [sid, a, b, c] = [1, 3, 5, 7].map(|n| Id::new(n).unwrap());
         let mut send = |i, cmd| conn.send(&Request::identified(i, cmd).unwrap()).unwrap();
         let entry = Entry {
             name: "w".into(),
-            viewport: full,
+            viewport: g(46),
             create: true,
             observe: false,
             fixed: false,
@@ -268,9 +267,8 @@ mod tests {
         send(1, Command::Workspace(Operation::Enter(entry)));
         send(2, Command::Workspace(Operation::Window(sid)));
         send(3, Command::Workspace(Operation::Window(sid)));
-        let target = Target::Session(sid);
         let sub = Command::Subscribe {
-            target,
+            target: Target::Session(sid),
             after: None,
         };
         send(4, sub);
@@ -280,24 +278,22 @@ mod tests {
             }
         };
         let actor = snap.sessions().next().unwrap().controller().unwrap();
-        let [a, b, c] = [Id::new(3), Id::new(5), Id::new(7)].map(Option::unwrap);
         let mut app = App::new(actor, sid, Extent::new(56, 46).unwrap());
         app.catalog(snap).unwrap();
         let mut runner = Runner::new(conn.channel().unwrap(), app, 5, None);
-        let decor = runner.config.decor().status.rows();
-        runner.viewport((56, 46 + decor));
-        let ok = |r: &Runner, x| r.idle() && r.app.focus() == Some(x) && r.app.screen(x).is_some();
+        runner.viewport((56, 46 + runner.config.decor().status.rows()));
         let geo = |r: &Runner| r.app.session().map(|s| s.geometry());
         let go = |r: &mut Runner, i, x| {
             let cmd = r.app.handle(Gesture::Index(i));
             r.commands(cmd).unwrap();
-            pump(r, |r| ok(r, x));
+            pump(r, |r| r.idle() && r.app.focus() == Some(x));
         };
         for (i, x) in [(3, c), (1, a), (2, b), (3, c)] {
             go(&mut runner, i, x);
+            pump(&mut runner, |r| r.app.screen(x).is_some());
         }
-        let extent = runner.app.screen(c).unwrap().extent;
-        alt(&mut runner, c, extent, 100);
+        let ex = runner.app.screen(c).unwrap().extent;
+        let _ = (alt(&mut runner, b, ex, 50), alt(&mut runner, c, ex, 100));
         let mut status = |n| {
             let req = Request::identified(n, Command::Status).unwrap();
             mon.send(&req).unwrap();
@@ -308,25 +304,29 @@ mod tests {
             }
         };
         let base = status(1).len();
-        runner.event(Event::Resize(56, 27 + decor)).unwrap();
-        runner.resized.as_mut().unwrap().at = Instant::now() - flow::refresh::VERTICAL;
-        pump(&mut runner, |r| r.idle() && geo(r) == Some(shrunk));
-        for (i, x) in [(1, a), (2, b)] {
-            go(&mut runner, i, x);
-            assert_eq!(geo(&runner), Some(full));
-            assert!(runner.app.projecting() && runner.app.deferring());
-            assert!(!runner.app.draw().unwrap().is_empty());
+        runner.viewport((56, 27 + runner.config.decor().status.rows()));
+        let _ = (runner.report().unwrap(), runner.pending().unwrap());
+        runner.channel.flush().unwrap();
+        while !runner.jobs.is_empty() {
+            if let Some(msg) = runner.channel.receive().unwrap() {
+                runner.receive(msg).unwrap();
+            }
         }
+        assert!(runner.resizing() && geo(&runner) == Some(g(46)));
+        go(&mut runner, 1, a);
+        pump(&mut runner, |r| r.app.screen(a).is_some());
+        let ok = |r: &Runner| geo(r) == Some(g(46)) && r.app.projecting() && r.app.deferring();
+        assert!(ok(&runner) && !runner.app.draw().unwrap().is_empty());
+        go(&mut runner, 3, c);
+        alt(&mut runner, c, ex, 200);
+        pump(&mut runner, |r| r.idle() && geo(r) == Some(g(27)));
+        assert!(!runner.app.deferring());
+        go(&mut runner, 2, b);
+        assert!(ok(&runner));
         let after = &status(2)[base..];
         let miss = |t: &Transition| t.pane != a.value() && t.pane != b.value();
         let hit = |t: &Transition| t.pane == c.value() && t.height.1 < t.height.0;
         assert!(after.iter().all(miss) && after.iter().any(hit));
-        let back = runner.app.handle(Gesture::Index(3));
-        runner.commands(back).unwrap();
-        pump(&mut runner, |r| r.idle() && r.app.focus() == Some(c));
-        alt(&mut runner, c, extent, 200);
-        pump(&mut runner, |r| r.idle() && geo(r) == Some(shrunk));
-        assert!(!runner.app.deferring());
         let _ = (stop.store(true, Ordering::Relaxed), server.join().unwrap());
     }
 }
