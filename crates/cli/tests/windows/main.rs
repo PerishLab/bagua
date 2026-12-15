@@ -149,6 +149,9 @@ fn serve() {
 
 #[test]
 fn scheduled() {
+    if !upgrade::elevated() {
+        return;
+    }
     let home = tempfile::Builder::new()
         .prefix("bagua & ")
         .tempdir()
