@@ -217,11 +217,14 @@ impl Host {
         pane.burst = Some(Burst::new(now, record));
     }
 
-    pub(super) fn framed(&mut self, id: Id) {
+    pub(super) fn framed(&mut self, id: Id, actor: Id, holding: bool) {
         let now = Instant::now();
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
+        if !holding {
+            pane.published(actor, now, &mut self.telemetry.pty);
+        }
         let Some(burst) = &mut pane.burst else {
             return;
         };

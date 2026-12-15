@@ -86,6 +86,9 @@ impl Telemetry {
         current.host.tick = self.host.tick.interval(&mut previous.host.tick);
         current.host.rpc = self.host.rpc.interval(&mut previous.host.rpc);
         current.host.probe = self.host.probe.interval(&mut previous.host.probe);
+        current.pty.write = self.pty.write.interval(&mut previous.pty.write);
+        current.pty.response = self.pty.response.interval(&mut previous.pty.response);
+        current.pty.publish = self.pty.publish.interval(&mut previous.pty.publish);
         current.terminal.feed = self.terminal.feed.interval(&mut previous.terminal.feed);
         current.terminal.snapshot = self
             .terminal
@@ -121,6 +124,9 @@ pub struct Pty {
     pub short: u64,
     pub encoded: u64,
     pub evicted: u64,
+    pub write: Histogram,
+    pub response: Histogram,
+    pub publish: Histogram,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,5 +241,39 @@ impl Client {
             return Err(crate::Failure::Payload);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults() {
+        let parsed: Telemetry = serde_json::from_str(r#"{"pty":{"tx":4}}"#).unwrap();
+        assert_eq!(parsed.pty.tx, 4);
+        assert_eq!(parsed.pty.write, Histogram::default());
+        assert_eq!(parsed.pty.response, Histogram::default());
+        assert_eq!(parsed.pty.publish, Histogram::default());
+    }
+
+    #[test]
+    fn interval() {
+        let mut current = Telemetry::default();
+        let mut previous = Telemetry::default();
+        current.pty.write.record(120);
+        current.pty.response.record(4_500);
+        current.pty.publish.record(80);
+        let first = current.interval(&mut previous);
+        assert_eq!(first.pty.write.samples, 1);
+        assert_eq!(first.pty.write.peak, 120);
+        assert_eq!(first.pty.response.samples, 1);
+        assert_eq!(first.pty.response.peak, 4_500);
+        assert_eq!(first.pty.publish.samples, 1);
+        assert_eq!(first.pty.publish.peak, 80);
+        let second = current.interval(&mut previous);
+        assert_eq!(second.pty.write.samples, 0);
+        assert_eq!(second.pty.response.samples, 0);
+        assert_eq!(second.pty.publish.samples, 0);
     }
 }

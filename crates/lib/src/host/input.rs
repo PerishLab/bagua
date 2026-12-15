@@ -1,6 +1,7 @@
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests;
 mod transfer;
+pub(super) use transfer::Trace;
 
 use super::{
     Host,
@@ -41,6 +42,9 @@ impl Host {
             return Err(Failure::Capacity);
         }
         pane.silence();
+        if !bytes.is_empty() {
+            pane.admitted((actor, request), std::time::Instant::now());
+        }
         pane.input.push_back(Write {
             actor,
             request,
@@ -255,6 +259,7 @@ impl Pane {
         metrics.terminal.clears = metrics.terminal.clears.saturating_add(clears);
         self.record(now, count, [scrolled, clears, rewinds]);
         if !bytes.is_empty() {
+            self.responded(now, &mut metrics.pty);
             self.defer(now, [primary, scrolled], synchronized);
         }
         let total = self.bytes.saturating_add(count);
@@ -269,6 +274,7 @@ impl Pane {
 
     fn cancel(&mut self, completed: &mut Vec<Completion>) {
         self.writing = None;
+        self.trace = None;
         for write in self.input.drain(..) {
             completed.push((write.actor, write.request, Err(Failure::Native.into())));
         }

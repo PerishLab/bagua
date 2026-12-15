@@ -195,7 +195,8 @@ impl Host {
             .then(|| self.clients[&actor].seen.get(&id).copied())
             .flatten();
         let pane = self.panes.get_mut(&id).unwrap();
-        let (revision, frame) = if !inspect && pane.holding() {
+        let holding = !inspect && pane.holding();
+        let (revision, frame) = if holding {
             pane.staged(id, &mut self.telemetry)?
         } else {
             pane.frame(id, seen, &mut self.telemetry)?
@@ -210,7 +211,7 @@ impl Host {
         client.catalogue = true;
         let request = client.wanted.remove(&id);
         if !inspect {
-            self.framed(id);
+            self.framed(id, actor, holding);
         }
         let observation = self.panes[&id].observation(id);
         if request.is_some() || self.clients[&actor].observed.get(&id) != Some(&observation) {
