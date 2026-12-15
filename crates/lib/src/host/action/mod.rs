@@ -34,6 +34,7 @@ impl Host {
                 self.complete(actor, id, Ok(()))
             }
             Command::Status => self.status(actor, id),
+            Command::Observe(report) => self.record(actor, id, *report),
             Command::Resume { previous, claim } => self.resume(actor, id, previous, claim),
             Command::Drain { manifest } => self.drain(actor, id, manifest),
             Command::Workspace(operation) => self.operation(actor, id, operation),
@@ -147,23 +148,6 @@ impl Host {
                 self.complete(actor, request, Err(fault))
             }
         }
-    }
-
-    fn status(&mut self, actor: Id, request: u64) -> Result<(), Failure> {
-        let state = protocol::wire::Diagnostics {
-            instance: self.instance,
-            clients: self.clients.len() as u32,
-            sessions: self.world.snapshot().sessions().count() as u32,
-            panes: self.panes.len() as u32,
-            draining: self.draining,
-            isolated: self.isolated,
-            telemetry: Some(Box::new(self.telemetry())),
-            transitions: self.transitions(),
-            orphans: self.orphans().len() as u32,
-        };
-        self.reply(actor, request, Ok(Status::Admitted))?;
-        self.deliver(actor, Message::Status { request, state })?;
-        self.complete(actor, request, Ok(()))
     }
 
     fn drain(

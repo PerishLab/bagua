@@ -141,6 +141,10 @@ impl Presentation {
         (now < slot.until && slot.visible(app)).then_some(Duration::ZERO)
     }
 
+    pub(in crate::tui::runner) fn prioritized(&self, app: &App, now: Instant) -> bool {
+        self.advance(app, now).is_some()
+    }
+
     pub(in crate::tui::runner) fn delay(
         &self,
         app: &App,
@@ -163,10 +167,13 @@ impl Runner {
     pub(in crate::tui::runner) fn paint(&mut self, terminal: &mut Terminal) -> Result<(), Error> {
         let now = Instant::now();
         if self.app.dirty() && !self.suspended && self.cadence(now).is_zero() {
-            terminal.present(self.app.paint()?)?;
+            let paint = self.app.paint()?;
+            let compose = super::latency::micros(now.elapsed());
+            terminal.present(paint)?;
             self.counts[2] = self.counts[2].saturating_add(u64::from(self.app.projecting()));
             self.app.clean();
             self.presentation.paint(&self.app, self.size, now);
+            self.latency.painted(compose, now);
         }
         Ok(())
     }

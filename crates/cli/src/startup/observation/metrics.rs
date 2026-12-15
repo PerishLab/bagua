@@ -1,5 +1,5 @@
 use locus::{Candidate, Context, Engine};
-use protocol::wire::{Histogram, Telemetry};
+use protocol::wire::{Echo, Histogram, Telemetry};
 use serde_json::{Map, Value, json};
 
 pub(super) fn host(engine: &'static Engine, context: Context) -> impl FnMut(Telemetry) + Send {
@@ -99,14 +99,19 @@ pub(crate) fn client(
     context: &Context,
     current: client::tty::Metrics,
     previous: client::tty::Metrics,
+    echo: Echo,
 ) {
     let Some((engine, _)) = super::view() else {
         return;
     };
-    emit(engine, context, "client", tty(current, previous));
+    emit(engine, context, "client", tty(current, previous, echo));
 }
 
-fn tty(current: client::tty::Metrics, previous: client::tty::Metrics) -> Map<String, Value> {
+fn tty(
+    current: client::tty::Metrics,
+    previous: client::tty::Metrics,
+    echo: Echo,
+) -> Map<String, Value> {
     let mut values = Map::new();
     let counters = [
         ("tty.frames", current.frames, previous.frames),
@@ -126,6 +131,16 @@ fn tty(current: client::tty::Metrics, previous: client::tty::Metrics) -> Map<Str
         );
     }
     quantiles(&mut values, "tty.flush", current.flush);
+    for (name, window) in [
+        ("input.send", echo.send),
+        ("input.echo", echo.echo),
+        ("client.wait", echo.wait),
+        ("client.paint", echo.paint),
+        ("client.write", echo.write),
+        ("input.total", echo.total),
+    ] {
+        quantiles(&mut values, name, window);
+    }
     values
 }
 
@@ -170,10 +185,20 @@ mod tests {
             flush: cumulative.interval(&mut baseline),
             ..Default::default()
         };
-        let values = tty(current, previous);
+        let mut echo = Echo::default();
+        echo.send.record(100);
+        echo.echo.record(12_000);
+        echo.wait.record(50);
+        echo.paint.record(400);
+        echo.write.record(300);
+        echo.total.record(12_850);
+        let values = tty(current, previous, echo);
         assert_eq!(values["tty.flush.p50"]["value"], 40_000);
         assert_eq!(values["tty.flush.p95"]["value"], 40_000);
         assert_eq!(values["tty.flush.p99"]["value"], 40_000);
+        assert_eq!(values["input.echo.p50"]["value"], 12_000);
+        assert_eq!(values["client.paint.p50"]["value"], 400);
+        assert_eq!(values["input.total.p99"]["value"], 12_850);
     }
 
     #[test]

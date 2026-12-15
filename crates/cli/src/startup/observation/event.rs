@@ -150,6 +150,32 @@ impl Scope<'_> {
         }
     }
 
+    pub(crate) fn echo(self, sample: protocol::wire::Slow) {
+        if let Some((engine, _)) = super::view()
+            && let Some(context) = self.0
+        {
+            let kind = if sample.screen { "screen" } else { "patch" };
+            append(
+                engine,
+                context,
+                json!({
+                    "event": "input.echo",
+                    "pane": sample.pane,
+                    "send_us": sample.send,
+                    "echo_us": sample.echo,
+                    "wait_us": sample.wait,
+                    "paint_us": sample.paint,
+                    "write_us": sample.write,
+                    "total_us": sample.total,
+                    "rows": sample.rows,
+                    "bytes": sample.bytes,
+                    "priority": sample.priority,
+                    "kind": kind,
+                }),
+            );
+        }
+    }
+
     pub(crate) fn service(self, state: Service) {
         let Some((engine, _)) = super::view() else {
             return;

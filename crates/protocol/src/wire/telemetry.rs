@@ -30,6 +30,16 @@ impl Histogram {
         self.recent = self.recent.max(value);
     }
 
+    pub fn merge(&mut self, other: Self) {
+        for (slot, count) in self.buckets.iter_mut().zip(other.buckets) {
+            *slot = slot.saturating_add(count);
+        }
+        self.samples = self.samples.saturating_add(other.samples);
+        self.total = self.total.saturating_add(other.total);
+        self.peak = self.peak.max(other.peak);
+        self.recent = self.recent.max(other.peak);
+    }
+
     pub fn interval(&mut self, previous: &mut Self) -> Self {
         let interval = Self {
             buckets: std::array::from_fn(|index| {
@@ -160,4 +170,70 @@ pub struct Ipc {
     pub partials: u64,
     pub encode: Histogram,
     pub frame: Histogram,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Echo {
+    pub send: Histogram,
+    pub echo: Histogram,
+    pub wait: Histogram,
+    pub paint: Histogram,
+    pub write: Histogram,
+    pub total: Histogram,
+}
+
+impl Echo {
+    pub fn merge(&mut self, other: Self) {
+        self.send.merge(other.send);
+        self.echo.merge(other.echo);
+        self.wait.merge(other.wait);
+        self.paint.merge(other.paint);
+        self.write.merge(other.write);
+        self.total.merge(other.total);
+    }
+
+    pub fn interval(&mut self, previous: &mut Self) -> Self {
+        Self {
+            send: self.send.interval(&mut previous.send),
+            echo: self.echo.interval(&mut previous.echo),
+            wait: self.wait.interval(&mut previous.wait),
+            paint: self.paint.interval(&mut previous.paint),
+            write: self.write.interval(&mut previous.write),
+            total: self.total.interval(&mut previous.total),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Slow {
+    pub pane: u64,
+    pub send: u64,
+    pub echo: u64,
+    pub wait: u64,
+    pub paint: u64,
+    pub write: u64,
+    pub total: u64,
+    pub rows: u16,
+    pub bytes: u32,
+    pub priority: bool,
+    pub screen: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Client {
+    pub echo: Echo,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slow: Vec<Slow>,
+}
+
+impl Client {
+    pub fn check(&self) -> Result<(), crate::Failure> {
+        if self.slow.len() > 16 {
+            return Err(crate::Failure::Payload);
+        }
+        Ok(())
+    }
 }

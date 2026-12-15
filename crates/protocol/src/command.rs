@@ -42,6 +42,7 @@ pub enum Command {
     },
     Capabilities,
     Status,
+    Observe(Box<crate::wire::Client>),
     Drain {
         #[serde(default)]
         manifest: Option<crate::wire::Policy>,

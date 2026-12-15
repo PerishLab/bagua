@@ -9,6 +9,13 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub render: u64,
+    pub write: u64,
+    pub bytes: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Metrics {
     pub frames: u64,
     pub bytes: u64,
@@ -30,6 +37,7 @@ pub(super) struct Output {
     count: usize,
     metrics: Metrics,
     previous: Histogram,
+    frame: Option<Frame>,
 }
 
 struct Writing {
@@ -37,6 +45,8 @@ struct Writing {
     offset: usize,
     reliable: bool,
     paint: Option<Paint>,
+    render: u64,
+    write: u64,
 }
 
 enum View {
@@ -86,6 +96,10 @@ impl Output {
         }
     }
 
+    pub fn frame(&mut self) -> Option<Frame> {
+        self.frame.take()
+    }
+
     pub fn flush(&mut self, writer: &mut impl Write) -> io::Result<()> {
         if !self.pending() {
             return Ok(());
@@ -104,9 +118,12 @@ impl Output {
             let Some(active) = &mut self.active else {
                 break;
             };
+            let start = Instant::now();
             let Some(count) = active.write(writer)? else {
+                active.write = active.write.saturating_add(micros(start.elapsed()));
                 break;
             };
+            active.write = active.write.saturating_add(micros(start.elapsed()));
             self.metrics.bytes = self.metrics.bytes.saturating_add(count as u64);
             if active.offset == active.bytes.len() {
                 self.complete();
@@ -127,6 +144,8 @@ impl Output {
                     offset: 0,
                     reliable: true,
                     paint: None,
+                    render: 0,
+                    write: 0,
                 })
                 .or_else(|| {
                     self.latest.take().map(|view| match view {
@@ -135,13 +154,22 @@ impl Output {
                             offset: 0,
                             reliable: false,
                             paint: None,
+                            render: 0,
+                            write: 0,
                         },
-                        View::Paint(paint) => Writing {
-                            bytes: paint.render(self.baseline.as_ref()),
-                            offset: 0,
-                            reliable: false,
-                            paint: Some(paint),
-                        },
+                        View::Paint(paint) => {
+                            let start = Instant::now();
+                            let bytes = paint.render(self.baseline.as_ref());
+                            let render = micros(start.elapsed());
+                            Writing {
+                                bytes,
+                                offset: 0,
+                                reliable: false,
+                                paint: Some(paint),
+                                render,
+                                write: 0,
+                            }
+                        }
                     })
                 });
         }
@@ -154,6 +182,11 @@ impl Output {
             self.count -= 1;
         } else {
             self.baseline = active.paint;
+            self.frame = Some(Frame {
+                render: active.render,
+                write: active.write,
+                bytes: active.bytes.len().min(u32::MAX as usize) as u32,
+            });
             self.metrics.frames = self
                 .metrics
                 .frames
@@ -207,4 +240,8 @@ impl Writing {
             Err(error) => Err(error),
         }
     }
+}
+
+fn micros(elapsed: Duration) -> u64 {
+    elapsed.as_micros().min(u128::from(u64::MAX)) as u64
 }

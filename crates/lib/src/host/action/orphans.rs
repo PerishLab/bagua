@@ -72,7 +72,7 @@ fn listed(dir: &Path) -> Vec<(PathBuf, u64, [u8; 16])> {
 }
 
 impl Host {
-    pub(super) fn orphans(&self) -> Vec<(PathBuf, [u8; 16])> {
+    pub(in crate::host) fn orphans(&self) -> Vec<(PathBuf, [u8; 16])> {
         let Some(socket) = &self.socket else {
             return Vec::new();
         };

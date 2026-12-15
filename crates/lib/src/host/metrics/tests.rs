@@ -208,3 +208,53 @@ fn expiry() {
     assert_eq!(list[0].clears, 1);
     assert_eq!(list[0].rewinds, 2);
 }
+
+#[test]
+fn echo() {
+    let mut host = Host::new();
+    let actor = host.connect().unwrap();
+    let mut report = protocol::wire::Client::default();
+    report.echo.send.record(100);
+    report.echo.echo.record(24_000);
+    report.echo.wait.record(50);
+    report.echo.paint.record(400);
+    report.echo.write.record(300);
+    report.echo.total.record(24_850);
+    report.slow.push(protocol::wire::Slow {
+        pane: 7,
+        send: 100,
+        echo: 24_000,
+        wait: 50,
+        paint: 400,
+        write: 300,
+        total: 24_850,
+        rows: 3,
+        bytes: 256,
+        priority: true,
+        screen: false,
+    });
+    host.submit(
+        actor,
+        Request::identified(1, Command::Observe(Box::new(report.clone()))).unwrap(),
+    )
+    .unwrap();
+    host.submit(actor, Request::identified(2, Command::Status).unwrap())
+        .unwrap();
+    let mut found = None;
+    while let Some(bytes) = host.output(actor) {
+        let count = bytes.len();
+        let message: Message = protocol::wire::unpack(&bytes[4..]).unwrap();
+        if let Message::Status { state, .. } = message {
+            found = state.echo;
+        }
+        host.consume(actor, count);
+    }
+    let observed = found.unwrap();
+    assert_eq!(observed.echo.total.samples, 1);
+    assert_eq!(observed.slow, report.slow);
+    let oversized = protocol::wire::Client {
+        echo: protocol::wire::Echo::default(),
+        slow: vec![protocol::wire::Slow::default(); 17],
+    };
+    assert!(oversized.check().is_err());
+}

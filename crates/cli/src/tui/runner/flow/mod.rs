@@ -1,3 +1,4 @@
+pub(super) mod latency;
 pub(super) mod refresh;
 mod wait;
 use super::*;
@@ -261,7 +262,9 @@ impl Runner {
         };
         let admitted = self.enqueue(command);
         if admitted && let Some(pane) = pane.filter(|pane| self.app.focus() == Some(*pane)) {
-            self.presentation.input(pane, Instant::now());
+            let now = Instant::now();
+            self.presentation.input(pane, now);
+            self.latency.admit(pane, now);
         }
         admitted
     }

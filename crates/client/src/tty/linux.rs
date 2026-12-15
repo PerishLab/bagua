@@ -2,7 +2,7 @@
 mod checks;
 mod signal;
 
-use super::{ENTER, LEAVE, Metrics, output::Output};
+use super::{ENTER, Frame, LEAVE, Metrics, output::Output};
 use rustix::fs::{Mode, OFlags};
 use signal::Resize;
 use std::{
@@ -104,6 +104,10 @@ impl Terminal {
 
     pub fn measure(&mut self) -> Metrics {
         self.output.measure()
+    }
+
+    pub fn frame(&mut self) -> Option<Frame> {
+        self.output.frame()
     }
 
     pub fn finish(&mut self) -> io::Result<()> {
