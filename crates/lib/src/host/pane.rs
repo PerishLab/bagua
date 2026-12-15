@@ -82,7 +82,7 @@ pub(super) struct Pane {
     pub staged: Option<Snapshot>,
     pub resized: Option<Instant>,
     pub burst: Option<super::metrics::Burst>,
-    pub trace: Option<super::input::Trace>,
+    pub trace: Option<super::metrics::Trace>,
 }
 
 impl Pane {

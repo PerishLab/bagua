@@ -1,7 +1,6 @@
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests;
 mod transfer;
-pub(super) use transfer::Trace;
 
 use super::{
     Host,
@@ -136,7 +135,7 @@ impl Pane {
             self.cancel(&mut completed);
         } else {
             self.write(&mut completed, &mut metrics.pty);
-            let drained = self.drain(metrics);
+            let drained = self.drain(&mut completed, metrics);
             self.collect(&mut completed, &mut metrics.pty);
             if let Err(error) = drained {
                 self.fault = Some(error);
@@ -193,7 +192,11 @@ impl Pane {
         completed
     }
 
-    fn drain(&mut self, metrics: &mut protocol::wire::Telemetry) -> Result<(), Fault> {
+    fn drain(
+        &mut self,
+        completed: &mut Vec<Completion>,
+        metrics: &mut protocol::wire::Telemetry,
+    ) -> Result<(), Fault> {
         let mut bytes = [0; CHUNK];
         for _ in 0..8 {
             self.respond(&mut metrics.pty);
@@ -202,6 +205,7 @@ impl Pane {
             }
             match self.process.as_mut().unwrap().read(&mut bytes)? {
                 Transfer::Bytes(count) => {
+                    self.collect(completed, &mut metrics.pty);
                     metrics.pty.reads = metrics.pty.reads.saturating_add(1);
                     metrics.pty.rx = metrics.pty.rx.saturating_add(count as u64);
                     metrics.pty.short = metrics

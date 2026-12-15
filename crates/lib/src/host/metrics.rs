@@ -10,6 +10,7 @@ use workspace::Id;
 const TRANSITIONS: usize = 16;
 const SLOW: usize = 16;
 const WINDOW: Duration = Duration::from_millis(2_000);
+const EXPIRY: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_millis(500);
 const QUIET: Duration = Duration::from_millis(250);
 
@@ -89,6 +90,32 @@ impl Tracker {
             echo: self.echo,
             slow: self.slow.iter().copied().collect(),
         })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Trace {
+    Admitted {
+        actor: Id,
+        request: u64,
+        at: Instant,
+    },
+    Written {
+        actor: Id,
+        at: Instant,
+    },
+    Ingested {
+        actor: Id,
+        at: Instant,
+    },
+}
+
+impl Trace {
+    pub(super) fn expired(&self, now: Instant) -> bool {
+        let since = match *self {
+            Self::Admitted { at, .. } | Self::Written { at, .. } | Self::Ingested { at, .. } => at,
+        };
+        now.saturating_duration_since(since) >= EXPIRY
     }
 }
 
@@ -245,6 +272,22 @@ impl Host {
 }
 
 impl super::pane::Pane {
+    pub(super) fn published(&mut self, actor: Id, now: Instant, metrics: &mut protocol::wire::Pty) {
+        let Some(Trace::Ingested { actor: target, at }) = self.trace else {
+            return;
+        };
+        if target != actor {
+            return;
+        }
+        self.trace = None;
+        if now.saturating_duration_since(at) >= EXPIRY {
+            return;
+        }
+        metrics
+            .publish
+            .record(micros(now.saturating_duration_since(at)));
+    }
+
     pub(super) fn record(&mut self, now: Instant, bytes: u64, counts: [u64; 3]) {
         let cursor = self.engine.position().y;
         let Some(burst) = &mut self.burst else {

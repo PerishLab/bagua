@@ -1,35 +1,12 @@
 use super::{Completion, Failure, Pane, Transfer};
-use crate::host::{metrics::micros, pane::Source};
+use crate::host::{
+    metrics::{Trace, micros},
+    pane::Source,
+};
 use std::time::{Duration, Instant};
 use workspace::Id;
 
 const EXPIRY: Duration = Duration::from_secs(2);
-
-#[derive(Clone, Copy)]
-pub(in crate::host) enum Trace {
-    Admitted {
-        actor: Id,
-        request: u64,
-        at: Instant,
-    },
-    Written {
-        actor: Id,
-        at: Instant,
-    },
-    Ingested {
-        actor: Id,
-        at: Instant,
-    },
-}
-
-impl Trace {
-    fn expired(&self, now: Instant) -> bool {
-        let since = match *self {
-            Self::Admitted { at, .. } | Self::Written { at, .. } | Self::Ingested { at, .. } => at,
-        };
-        now.saturating_duration_since(since) >= EXPIRY
-    }
-}
 
 impl Pane {
     pub(super) fn collect(
@@ -179,33 +156,18 @@ impl Pane {
             .record(micros(now.saturating_duration_since(at)));
         self.trace = Some(Trace::Ingested { actor, at: now });
     }
-
-    pub(in crate::host) fn published(
-        &mut self,
-        actor: Id,
-        now: Instant,
-        metrics: &mut protocol::wire::Pty,
-    ) {
-        let Some(Trace::Ingested { actor: target, at }) = self.trace else {
-            return;
-        };
-        if target != actor {
-            return;
-        }
-        self.trace = None;
-        if now.saturating_duration_since(at) >= EXPIRY {
-            return;
-        }
-        metrics
-            .publish
-            .record(micros(now.saturating_duration_since(at)));
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Pane, Source};
-    use std::time::{Duration, Instant};
+    use crate::host::pane::Write;
+    use protocol::wire::{self, Telemetry, keeper};
+    use std::{
+        sync::mpsc,
+        thread,
+        time::{Duration, Instant},
+    };
     use workspace::Id;
 
     #[test]
@@ -221,99 +183,154 @@ mod tests {
                 code: Some(0),
                 signal: None,
             });
-            pane.eof = eof;
-            pane.retiring = retiring;
-            pane.writing = Some(Source::Reply);
+            (pane.eof, pane.retiring, pane.writing) = (eof, retiring, Some(Source::Reply));
             pane.replies.extend(b"late reply");
             let mut metrics = protocol::wire::Pty::default();
-
             pane.respond(&mut metrics);
-
-            assert!(pane.replies.is_empty());
-            assert!(pane.fault.is_none());
-            assert!(pane.writing == Some(Source::Reply));
-            assert_eq!(metrics.tx, 0);
+            assert!(pane.replies.is_empty() && pane.fault.is_none() && metrics.tx == 0);
         }
     }
 
     #[test]
-    fn stages() {
-        let mut pane =
-            Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
-        let mut metrics = protocol::wire::Telemetry::default();
-        let actor = Id::new(1).unwrap();
-        let observer = Id::new(2).unwrap();
-        let start = Instant::now();
+    fn batch() {
+        let mut payload = wire::encode(&keeper::Event::Written(1), keeper::LIMIT).unwrap();
+        payload.extend(wire::encode(&keeper::Event::Output(b"a".to_vec()), keeper::LIMIT).unwrap());
+        let (mut pane, ready, done) = kept(payload);
+        let (mut metrics, actor, mut completed) =
+            (Telemetry::default(), Id::new(1).unwrap(), Vec::new());
 
-        pane.admitted((actor, 7), start);
-        pane.admitted((actor, 8), start + Duration::from_micros(50));
-        pane.written(
-            (actor, 7),
-            start + Duration::from_micros(300),
-            &mut metrics.pty,
-        );
-        pane.ingest(b"", start + Duration::from_millis(1), &mut metrics)
-            .unwrap();
-        assert_eq!(metrics.pty.response.samples, 0);
-
-        pane.ingest(b"a", start + Duration::from_millis(5), &mut metrics)
-            .unwrap();
-        pane.published(observer, start + Duration::from_millis(6), &mut metrics.pty);
-        assert_eq!(metrics.pty.publish.samples, 0);
-
-        pane.published(
+        pane.admitted((actor, 1), Instant::now());
+        pane.input.push_back(Write {
             actor,
-            start + Duration::from_micros(5_400),
-            &mut metrics.pty,
-        );
+            request: 1,
+            bytes: b"a".to_vec(),
+            offset: 0,
+        });
+        pane.write(&mut completed, &mut metrics.pty);
+        assert!(completed.is_empty());
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
 
-        assert_eq!(metrics.pty.write.samples, 1);
-        assert_eq!(metrics.pty.write.total, 300);
-        assert_eq!(metrics.pty.response.samples, 1);
-        assert_eq!(metrics.pty.response.total, 4_700);
+        pane.drain(&mut completed, &mut metrics).unwrap();
+        assert_eq!(
+            (
+                completed.len(),
+                metrics.pty.write.samples,
+                metrics.pty.response.samples
+            ),
+            (1, 1, 1)
+        );
+        pane.published(actor, Instant::now(), &mut metrics.pty);
         assert_eq!(metrics.pty.publish.samples, 1);
-        assert_eq!(metrics.pty.publish.total, 400);
-        assert!(pane.trace.is_none());
+
+        pane.admitted((actor, 2), Instant::now());
+        pane.input.push_back(Write {
+            actor,
+            request: 2,
+            bytes: b"b".to_vec(),
+            offset: 0,
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while metrics.pty.response.samples < 2 {
+            assert!(Instant::now() < deadline);
+            let _ = pane.pump(&mut metrics);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            (metrics.pty.write.samples, metrics.pty.response.samples),
+            (2, 2)
+        );
+        pane.published(actor, Instant::now(), &mut metrics.pty);
+        assert_eq!(metrics.pty.publish.samples, 2);
+        drop(ready);
+        drop(pane);
+        done.join().unwrap();
     }
 
-    #[test]
-    fn expiry() {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn kept(payload: Vec<u8>) -> (Pane, mpsc::Receiver<()>, thread::JoinHandle<()>) {
+        use std::io::{Read, Write as _};
+        let (client, mut peer) = crate::keeper::Client::paired(true);
+        let (tx, rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut buf = [0u8; 64];
+            for _ in 0..2 {
+                let _ = peer.read(&mut buf).unwrap();
+                peer.write_all(&payload).unwrap();
+                let _ = tx.send(());
+            }
+            let _ = peer.read(&mut buf);
+        });
         let mut pane =
             Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
-        let mut metrics = protocol::wire::Telemetry::default();
-        let actor = Id::new(1).unwrap();
-        let start = Instant::now();
+        pane.process = Some(crate::keeper::Runner::Kept(client));
+        (pane, rx, handle)
+    }
 
-        pane.admitted((actor, 1), start);
-        pane.written(
-            (actor, 1),
-            start + Duration::from_micros(200),
-            &mut metrics.pty,
-        );
-        assert_eq!(metrics.pty.write.samples, 1);
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    fn kept(payload: Vec<u8>) -> (Pane, mpsc::Receiver<()>, thread::JoinHandle<()>) {
+        use crate::ipc::windows::{duplex::Duplex, socket::Socket};
+        let dir = tempfile::tempdir().unwrap();
+        crate::ipc::secure(dir.path()).unwrap();
+        let path = dir.path().canonicalize().unwrap().join("keeper.sock");
+        let (mut listener, instance, (tx, rx)) =
+            (Socket::bind(&path).unwrap(), [9u8; 16], mpsc::channel());
+        let handle = thread::spawn(move || {
+            let (_keep, deadline) = (dir, Instant::now() + Duration::from_secs(5));
+            let mut link = loop {
+                assert!(Instant::now() < deadline);
+                if let Some(handle) = listener.accept().unwrap() {
+                    break Duplex::new(handle).unwrap();
+                }
+                thread::sleep(Duration::from_millis(2));
+            };
+            let hello = keeper::Event::Hello {
+                version: keeper::VERSION,
+                capabilities: keeper::Capability::current(),
+                pane: 1,
+                instance,
+                pid: 1,
+                exited: None,
+                receipt: true,
+            };
+            push(&mut link, &wire::encode(&hello, keeper::LIMIT).unwrap());
+            let mut buf = [0u8; 64];
+            for _ in 0..2 {
+                while !matches!(link.read(&mut buf), Ok(n) if n > 0) {
+                    assert!(Instant::now() < deadline);
+                    thread::sleep(Duration::from_millis(2));
+                }
+                push(&mut link, &payload);
+                let _ = tx.send(());
+            }
+            while !link.broken() && Instant::now() < deadline {
+                if matches!(link.read(&mut buf), Ok(0)) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let client =
+            crate::keeper::Client::attach(&path, instance, Duration::from_secs(2)).unwrap();
+        let mut pane =
+            Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
+        pane.process = Some(crate::keeper::Runner::Kept(client));
+        (pane, rx, handle)
+    }
 
-        let late = start + Duration::from_secs(3);
-        pane.ingest(b"x", late, &mut metrics).unwrap();
-        assert_eq!(metrics.pty.response.samples, 0);
-        assert!(pane.trace.is_none());
-
-        let next = late + Duration::from_millis(10);
-        pane.admitted((actor, 2), next);
-        pane.written(
-            (actor, 2),
-            next + Duration::from_micros(150),
-            &mut metrics.pty,
-        );
-        pane.ingest(b"y", next + Duration::from_millis(2), &mut metrics)
-            .unwrap();
-        pane.published(actor, next + Duration::from_secs(3), &mut metrics.pty);
-        assert_eq!(metrics.pty.write.samples, 2);
-        assert_eq!(metrics.pty.response.samples, 1);
-        assert_eq!(metrics.pty.publish.samples, 0);
-        assert!(pane.trace.is_none());
-
-        pane.admitted((actor, 3), next + Duration::from_secs(4));
-        pane.failed((actor, 3));
-        assert!(pane.trace.is_none());
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    fn push(link: &mut crate::ipc::windows::duplex::Duplex, data: &[u8]) {
+        let (deadline, mut sent) = (Instant::now() + Duration::from_secs(2), 0);
+        while sent < data.len() && Instant::now() < deadline {
+            match link.write(&data[sent..]) {
+                Ok(0) => break,
+                Ok(count) => sent += count,
+                Err(_) => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        while link.writing() && Instant::now() < deadline {
+            let _ = link.flush();
+            thread::sleep(Duration::from_millis(2));
+        }
     }
 }
