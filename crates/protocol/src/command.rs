@@ -42,6 +42,8 @@ pub enum Command {
     },
     Capabilities,
     Status,
+    #[serde(skip)]
+    Legacy,
     Observe(Box<crate::wire::Client>),
     Drain {
         #[serde(default)]

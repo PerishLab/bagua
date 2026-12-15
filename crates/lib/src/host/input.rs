@@ -67,6 +67,7 @@ impl Host {
             }
             if pane.tracked != pane.engine.revision() {
                 pane.tracked = pane.engine.revision();
+                pane.profile.revisions = pane.profile.revisions.saturating_add(1);
                 let engine = &mut self.telemetry.terminal;
                 engine.revisions = engine.revisions.saturating_add(1);
                 engine.coalesced = engine.coalesced.saturating_add(u64::from(pane.holding()));
@@ -146,15 +147,8 @@ impl Pane {
                     self.cleanup = Some(error.clone());
                     self.fault = Some(error);
                 }
-            } else if self.engine.synchronized() {
-                let now = std::time::Instant::now();
-                let at = self
-                    .held
-                    .get_or_insert(now + std::time::Duration::from_millis(16));
-                self.released = now >= *at;
             } else {
-                self.held = None;
-                self.released = false;
+                self.synchronize(std::time::Instant::now());
             }
         }
         let process = self.process.as_mut().unwrap();
@@ -232,6 +226,7 @@ impl Pane {
         metrics: &mut protocol::wire::Telemetry,
     ) -> Result<(), Fault> {
         let started = std::time::Instant::now();
+        self.accrue(now);
         let mut scrolled = 0u64;
         let mut clears = 0u64;
         let mut primary = 0u64;
@@ -263,7 +258,7 @@ impl Pane {
         metrics.terminal.clears = metrics.terminal.clears.saturating_add(clears);
         self.record(now, count, [scrolled, clears, rewinds]);
         if !bytes.is_empty() {
-            self.responded(now, &mut metrics.pty);
+            self.responded(now, count, &mut metrics.pty);
             self.defer(now, [primary, scrolled], synchronized);
         }
         let total = self.bytes.saturating_add(count);
