@@ -208,3 +208,125 @@ impl Update {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::*;
+    use bagua::ipc::{Connection, Service};
+    use protocol::wire::{Screen, Transition};
+    #[cfg(unix)]
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::{sync::Arc, thread};
+    use terminal::{Engine, Extent, Revision};
+    use workspace::{Entry, Geometry, Target};
+
+    fn alt(r: &mut Runner, pane: Id, extent: Extent, rev: u64) {
+        let mut e = Engine::new(extent, 0).unwrap();
+        e.feed(b"\x1b[?1049h").unwrap();
+        let mut state = Screen::from(&e.frame());
+        state.revision = Revision::new(rev);
+        r.receive(Message::Screen { pane, state }).unwrap();
+    }
+
+    fn pump(r: &mut Runner, check: impl Fn(&Runner) -> bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !check(r) {
+            assert!(Instant::now() < end, "timed out");
+            let _ = (r.exchange().unwrap(), r.release(), r.drain().unwrap());
+            let _ = (r.sizing().unwrap(), r.pending().unwrap());
+            r.channel.flush().unwrap();
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn decoupled() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        #[cfg(windows)]
+        bagua::ipc::secure(dir.path()).unwrap();
+        let path = dir.path().join("host.sock");
+        let mut svc = Service::bind(&path).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let server = thread::spawn(move || drop(svc.run(&flag)));
+        let mut conn = Connection::connect(&path).unwrap();
+        let mut mon = Connection::connect(&path).unwrap();
+        let _ = (conn.receive().unwrap(), mon.receive().unwrap());
+        let g = |h| Geometry::new(56, h).unwrap();
+        let [sid, a, b, c] = [1, 3, 5, 7].map(|n| Id::new(n).unwrap());
+        let mut send = |i, cmd| conn.send(&Request::identified(i, cmd).unwrap()).unwrap();
+        let entry = Entry {
+            name: "w".into(),
+            viewport: g(46),
+            create: true,
+            observe: false,
+            fixed: false,
+        };
+        send(1, Command::Workspace(Operation::Enter(entry)));
+        send(2, Command::Workspace(Operation::Window(sid)));
+        send(3, Command::Workspace(Operation::Window(sid)));
+        let sub = Command::Subscribe {
+            target: Target::Session(sid),
+            after: None,
+        };
+        send(4, sub);
+        let snap = loop {
+            if let Message::Catalog(c) = conn.receive().unwrap() {
+                break c;
+            }
+        };
+        let actor = snap.sessions().next().unwrap().controller().unwrap();
+        let mut app = App::new(actor, sid, Extent::new(56, 46).unwrap());
+        app.catalog(snap).unwrap();
+        let mut runner = Runner::new(conn.channel().unwrap(), app, 5, None);
+        runner.viewport((56, 46 + runner.config.decor().status.rows()));
+        let geo = |r: &Runner| r.app.session().map(|s| s.geometry());
+        let go = |r: &mut Runner, i, x| {
+            let cmd = r.app.handle(Gesture::Index(i));
+            r.commands(cmd).unwrap();
+            pump(r, |r| r.idle() && r.app.focus() == Some(x));
+        };
+        for (i, x) in [(3, c), (1, a), (2, b), (3, c)] {
+            go(&mut runner, i, x);
+            pump(&mut runner, |r| r.app.screen(x).is_some());
+        }
+        let ex = runner.app.screen(c).unwrap().extent;
+        let _ = (alt(&mut runner, b, ex, 50), alt(&mut runner, c, ex, 100));
+        let mut status = |n| {
+            let req = Request::identified(n, Command::Status).unwrap();
+            mon.send(&req).unwrap();
+            loop {
+                if let Message::Status { state, .. } = mon.receive().unwrap() {
+                    break state.transitions;
+                }
+            }
+        };
+        let base = status(1).len();
+        runner.viewport((56, 27 + runner.config.decor().status.rows()));
+        let _ = (runner.report().unwrap(), runner.pending().unwrap());
+        runner.channel.flush().unwrap();
+        while !runner.jobs.is_empty() {
+            if let Some(msg) = runner.channel.receive().unwrap() {
+                runner.receive(msg).unwrap();
+            }
+        }
+        assert!(runner.resizing() && geo(&runner) == Some(g(46)));
+        go(&mut runner, 1, a);
+        pump(&mut runner, |r| r.app.screen(a).is_some());
+        let ok = |r: &Runner| geo(r) == Some(g(46)) && r.app.projecting() && r.app.deferring();
+        assert!(ok(&runner) && !runner.app.draw().unwrap().is_empty());
+        go(&mut runner, 3, c);
+        alt(&mut runner, c, ex, 200);
+        pump(&mut runner, |r| r.idle() && geo(r) == Some(g(27)));
+        assert!(!runner.app.deferring());
+        go(&mut runner, 2, b);
+        assert!(ok(&runner));
+        let after = &status(2)[base..];
+        let miss = |t: &Transition| t.pane != a.value() && t.pane != b.value();
+        let hit = |t: &Transition| t.pane == c.value() && t.height.1 < t.height.0;
+        assert!(after.iter().all(miss) && after.iter().any(hit));
+        let _ = (stop.store(true, Ordering::Relaxed), server.join().unwrap());
+    }
+}

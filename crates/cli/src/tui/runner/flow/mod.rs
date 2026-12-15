@@ -126,7 +126,7 @@ impl Runner {
             if !self.deferred || self.app.deferring() || self.leaving.is_some() {
                 return Ok(());
             }
-            if self.synced() {
+            if self.idle() && self.synced() {
                 self.deferred = false;
                 return self.report();
             }
@@ -136,7 +136,7 @@ impl Runner {
             return Ok(());
         }
         self.resized = None;
-        if self.app.deferring() {
+        if self.app.deferring() || !self.idle() {
             self.deferred = true;
             return Ok(());
         }
@@ -169,13 +169,22 @@ impl Runner {
         self.app.resize(extent);
     }
 
+    fn unobserved(&self) -> bool {
+        self.watermark
+            .is_some_and(|rev| self.app.revision().is_none_or(|cur| cur < rev))
+    }
+
+    fn resizing(&self) -> bool {
+        self.unobserved()
+            || self.jobs.values().any(|job| matches!(job, Job::Resize))
+            || self
+                .queue
+                .iter()
+                .any(|item| matches!(item.command, Command::Workspace(Operation::Resize { .. })))
+    }
+
     fn synced(&self) -> bool {
-        let settled = self
-            .watermark
-            .is_none_or(|rev| self.app.revision().is_some_and(|cur| cur >= rev));
-        settled
-            && self.queue.is_empty()
-            && !self.jobs.values().any(|job| matches!(job, Job::Resize))
+        !self.resizing() && self.queue.is_empty()
     }
 
     pub(super) fn report(&mut self) -> Result<(), Error> {
@@ -193,6 +202,7 @@ impl Runner {
         {
             return Ok(());
         }
+        self.app.shrink(geometry);
         self.commands(Ok(vec![Command::Workspace(Operation::Resize {
             session: self.app.target(),
             geometry,
@@ -281,6 +291,15 @@ impl Runner {
             }
         };
         for command in commands {
+            if let Some(geometry) = self.app.restore(&command, self.resizing()) {
+                let resize = Command::Workspace(Operation::Resize {
+                    session: self.app.target(),
+                    geometry,
+                });
+                if self.admit(resize) {
+                    self.deferred = true;
+                }
+            }
             let changing = intent::mutation(&command);
             if changing {
                 self.routing.command()?;

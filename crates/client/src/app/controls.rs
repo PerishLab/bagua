@@ -109,14 +109,20 @@ impl App {
                     next,
                 }
             }
-            Gesture::Fixed => Operation::Size {
-                session: self.session,
-                sizing: Sizing::Fixed(self.geometry()),
-            },
-            Gesture::Automatic => Operation::Size {
-                session: self.session,
-                sizing: Sizing::Automatic(self.geometry()),
-            },
+            Gesture::Fixed => {
+                self.ceiling = None;
+                Operation::Size {
+                    session: self.session,
+                    sizing: Sizing::Fixed(self.geometry()),
+                }
+            }
+            Gesture::Automatic => {
+                self.ceiling = None;
+                Operation::Size {
+                    session: self.session,
+                    sizing: Sizing::Automatic(self.geometry()),
+                }
+            }
             Gesture::Close => Operation::Close(Target::Pane(self.focus().ok_or(Failure::Target)?)),
             Gesture::Destroy => Operation::Close(Target::Session(self.session)),
         };
@@ -135,6 +141,100 @@ impl App {
             self.viewport.height().min(64),
         )
         .unwrap()
+    }
+
+    pub fn shrink(&mut self, geometry: Geometry) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        if session.controller() != Some(self.actor)
+            || !matches!(session.sizing(), Sizing::Automatic(_))
+        {
+            return;
+        }
+        let current = session.geometry();
+        if geometry.columns() != current.columns() || geometry.rows() >= current.rows() {
+            return;
+        }
+        self.ceiling = Some(match self.ceiling {
+            Some(ceiling)
+                if ceiling.columns() == current.columns() && ceiling.rows() > current.rows() =>
+            {
+                ceiling
+            }
+            _ => current,
+        });
+    }
+
+    pub fn restore(&self, command: &Command, pending: bool) -> Option<Geometry> {
+        let ceiling = self.ceiling?;
+        let session = self.session()?;
+        if session.controller() != Some(self.actor)
+            || !matches!(session.sizing(), Sizing::Automatic(_))
+        {
+            return None;
+        }
+        let viewport = self.geometry();
+        if ceiling.columns() != viewport.columns() || ceiling.rows() <= viewport.rows() {
+            return None;
+        }
+        if !pending && ceiling.rows() <= session.geometry().rows() {
+            return None;
+        }
+        if self.offset != terminal::Point::default() || self.reading().is_some() {
+            return None;
+        }
+        if !self.switching(session, command) {
+            return None;
+        }
+        for geometry in [viewport, ceiling] {
+            let mut canvas = session.canvas();
+            canvas.geometry = geometry;
+            if session
+                .windows()
+                .any(|window| window.placements(canvas).is_err())
+            {
+                return None;
+            }
+        }
+        Some(ceiling)
+    }
+
+    fn switching(&self, session: &workspace::Session, command: &Command) -> bool {
+        let Command::Workspace(operation) = command else {
+            return false;
+        };
+        match operation {
+            Operation::Focus(pane) => {
+                let Some(window) = session
+                    .windows()
+                    .find(|window| window.panes().any(|item| item.id() == *pane))
+                else {
+                    return false;
+                };
+                Some(window.id()) != session.selected() && window.panes().count() == 1
+            }
+            Operation::Window(id) => *id == self.session,
+            Operation::Close(Target::Pane(pane)) => {
+                let Some(selected) = session
+                    .windows()
+                    .find(|window| Some(window.id()) == session.selected())
+                else {
+                    return false;
+                };
+                if selected.panes().count() != 1 || selected.focus() != *pane {
+                    return false;
+                }
+                let Some(next) = session
+                    .windows()
+                    .find(|window| window.id() != selected.id())
+                else {
+                    return false;
+                };
+                next.panes().count() == 1
+            }
+            _ => false,
+        }
     }
 
     fn input(&self, input: Input) -> Result<Vec<Command>, Failure> {
