@@ -145,11 +145,8 @@ fn burst() {
 
     runner.presentation.input(pane, time(3));
     screen(&mut runner, picture.clone(), 5, time(4));
-    assert_eq!(runner.cadence(time(4)), Duration::from_millis(6));
-    assert!(runner.cadence(time(10)).is_zero());
-    runner
-        .presentation
-        .paint(&runner.app, runner.size, time(10));
+    assert!(runner.cadence(time(4)).is_zero());
+    runner.presentation.paint(&runner.app, runner.size, time(4));
 
     runner.presentation.input(pane, time(19));
     runner.presentation.input(pane, time(45));

@@ -141,6 +141,12 @@ impl App {
             view.current = false;
             return Ok(());
         }
+        let visual = !state.rows.is_empty()
+            || view.replica.state().is_none_or(|current| {
+                current.cursor != state.cursor
+                    || current.modes != state.modes
+                    || current.wrapped != state.wrapped
+            });
         let update = Update {
             target: Target::Pane(pane),
             base: Some(state.base),
@@ -158,7 +164,7 @@ impl App {
             },
         )?;
         view.current = true;
-        if visible {
+        if visible && visual {
             self.dirty = true;
         }
         Ok(())

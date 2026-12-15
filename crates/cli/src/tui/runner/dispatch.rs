@@ -34,11 +34,20 @@ impl Runner {
         if eligible && let Some(command) = self.app.scrolling() {
             self.admit(command);
         }
-        if let Some(queued) = self.queue.front().cloned() {
-            if self.dispatch(queued)? {
-                let command = self.queue.pop_front().unwrap();
-                self.bytes -= weight(&command.command);
+        let mut dispatched = false;
+        while let Some(queued) = self.queue.front().cloned() {
+            let sending = matches!(queued.command, Command::Send { .. });
+            if !self.dispatch(queued)? {
+                return Ok(());
             }
+            let command = self.queue.pop_front().unwrap();
+            self.bytes -= weight(&command.command);
+            dispatched = true;
+            if !sending || self.jobs.len() >= 16 {
+                return Ok(());
+            }
+        }
+        if dispatched || !self.queue.is_empty() {
             return Ok(());
         }
         if self.leaving.is_some() || self.recovery.is_some() {

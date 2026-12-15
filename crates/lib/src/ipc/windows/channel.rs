@@ -37,26 +37,32 @@ impl Channel {
 
     pub fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()?;
-        let Some((bytes, offset)) = self.queue.front_mut() else {
-            return Ok(());
-        };
-        let length = (bytes.len() - *offset).min(65_536);
-        match self.stream.write(&bytes[*offset..*offset + length]) {
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::WriteZero,
-                    "host connection closed",
-                ));
+        let mut budget = 65_536usize;
+        while budget > 0 {
+            let Some((bytes, offset)) = self.queue.front_mut() else {
+                break;
+            };
+            let length = (bytes.len() - *offset).min(budget);
+            match self.stream.write(&bytes[*offset..*offset + length]) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "host connection closed",
+                    ));
+                }
+                Ok(count) => {
+                    *offset += count;
+                    budget -= count;
+                }
+                Err(error) if transient(&error) => break,
+                Err(error) => return Err(error),
             }
-            Ok(count) => {
-                *offset += count;
+            if *offset == bytes.len() {
+                self.bytes -= bytes.len();
+                self.queue.pop_front();
+            } else {
+                break;
             }
-            Err(error) if transient(&error) => return Ok(()),
-            Err(error) => return Err(error),
-        }
-        if *offset == bytes.len() {
-            self.bytes -= bytes.len();
-            self.queue.pop_front();
         }
         Ok(())
     }

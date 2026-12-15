@@ -9,7 +9,6 @@ use workspace::Id;
 pub(in crate::tui::runner) const FRAME: Duration = Duration::from_millis(16);
 pub(in crate::tui::runner) const SETTLE: Duration = Duration::from_millis(40);
 pub(in crate::tui::runner) const VERTICAL: Duration = Duration::from_millis(55);
-const EARLY: Duration = Duration::from_millis(8);
 const PRIORITY: Duration = Duration::from_millis(120);
 
 pub(in crate::tui::runner) fn settle(vertical: bool) -> Duration {
@@ -38,7 +37,6 @@ pub(in crate::tui::runner) struct Presentation {
     at: Instant,
     size: (u16, u16),
     priority: Option<Priority>,
-    early: Option<Instant>,
 }
 
 struct Priority {
@@ -53,9 +51,8 @@ impl Priority {
             Message::Screen { pane, state } if *pane == self.pane => state.revision,
             Message::Patch { pane, state } if *pane == self.pane => {
                 let current = app.screen(*pane)?;
-                let software =
-                    !current.cursor.visible && !state.cursor.visible && !state.rows.is_empty();
-                let cursor = current.cursor.position != state.cursor.position
+                let software = !state.cursor.visible && !state.rows.is_empty();
+                let cursor = current.cursor != state.cursor
                     || state
                         .rows
                         .iter()
@@ -87,7 +84,6 @@ impl Presentation {
             at,
             size: (0, 0),
             priority: None,
-            early: None,
         }
     }
 
@@ -132,12 +128,8 @@ impl Presentation {
     }
 
     pub(in crate::tui::runner) fn paint(&mut self, app: &App, size: (u16, u16), now: Instant) {
-        let early = now < self.at + FRAME && self.advance(app, now) == Some(Duration::ZERO);
         let slot = self.priority.as_mut();
         if let Some(slot) = slot.filter(|slot| now < slot.until && slot.visible(app)) {
-            if early {
-                self.early = Some(now);
-            }
             slot.revision = None;
         }
         self.at = now;
@@ -146,8 +138,7 @@ impl Presentation {
 
     fn advance(&self, app: &App, now: Instant) -> Option<Duration> {
         let slot = self.priority.as_ref()?;
-        let at = self.early.map_or(now, |at| (at + EARLY).max(now));
-        (at < slot.until && slot.visible(app)).then_some(at.saturating_duration_since(now))
+        (now < slot.until && slot.visible(app)).then_some(Duration::ZERO)
     }
 
     pub(in crate::tui::runner) fn delay(
@@ -241,11 +232,11 @@ mod tests {
             paint.delay(app, time(millis), size, None).as_millis()
         };
         paint.input(pane, time(1));
-        for (arrival, ready, revision) in [(2, 2, 2), (4, 10, 3)] {
+        for (arrival, revision) in [(2, 2), (4, 3)] {
             update(&mut paint, &mut app, arrival, revision);
-            assert_eq!(delay(&paint, &app, arrival), u128::from(ready - arrival));
-            paint.paint(&app, size, time(ready));
-            assert_eq!(delay(&paint, &app, ready), 16);
+            assert_eq!(delay(&paint, &app, arrival), 0);
+            paint.paint(&app, size, time(arrival));
+            assert_eq!(delay(&paint, &app, arrival), 16);
         }
         paint.input(pane, time(19));
         paint.input(pane, time(45));
@@ -281,9 +272,27 @@ mod tests {
         }];
         paint.input(pane, time(175));
         paint
-            .accept(&mut app, Message::Patch { pane, state: patch }, time(176))
+            .accept(
+                &mut app,
+                Message::Patch {
+                    pane,
+                    state: patch.clone(),
+                },
+                time(176),
+            )
             .unwrap();
         assert_eq!(delay(&paint, &app, 176), 0);
+        paint.paint(&app, size, time(176));
+        let mut next = patch;
+        next.base = next.revision;
+        next.revision = Revision::new(8);
+        next.rows.clear();
+        app.clean();
+        paint
+            .accept(&mut app, Message::Patch { pane, state: next }, time(177))
+            .unwrap();
+        assert!(!app.dirty());
+        assert_eq!(delay(&paint, &app, 177), 15);
     }
 
     #[test]
