@@ -2,7 +2,10 @@ mod close;
 mod env;
 mod foreground;
 mod handle;
+mod job;
 mod pipe;
+mod priority;
+pub use priority::normalize;
 mod reader;
 mod spawn;
 mod writer;
@@ -35,6 +38,7 @@ pub struct Process {
     reader: Option<Reader>,
     writer: Option<Writer>,
     child: Option<Arc<Handle>>,
+    job: Option<Handle>,
     id: u32,
     size: AtomicU32,
     exit: Option<Exit>,
@@ -231,6 +235,7 @@ impl Process {
                     signal: None,
                 });
                 self.child = None;
+                self.job = None;
                 self.deadline = None;
                 Ok(())
             }
