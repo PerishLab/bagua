@@ -109,12 +109,17 @@ fn control() {
 
 #[test]
 fn serve() {
+    use std::os::windows::{io::AsRawHandle, process::CommandExt};
+    use windows_sys::Win32::System::Threading::{
+        GetPriorityClass, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    };
     let dir = peer::directory();
     let path = dir.path().join("host.sock");
     let child = Exec::new(env!("CARGO_BIN_EXE_bagua"))
         .args(["--no-config", "--socket"])
         .arg(&path)
         .arg("serve")
+        .creation_flags(IDLE_PRIORITY_CLASS)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -136,9 +141,11 @@ fn serve() {
             ..
         }
     ));
+    let priority = unsafe { GetPriorityClass(child.as_raw_handle()) };
     connection.send(&Request::new(Command::Shutdown)).unwrap();
     let _ = connection.receive();
     let output = child.wait_with_output().unwrap();
+    assert_eq!(priority, NORMAL_PRIORITY_CLASS);
     assert!(
         output.status.success(),
         "{}",

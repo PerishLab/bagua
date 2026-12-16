@@ -9,6 +9,7 @@ use windows_sys::Win32::System::Threading::TerminateProcess;
 impl Process {
     pub fn retire(&mut self) -> Result<(), Failure> {
         self.collect()?;
+        self.job = None;
         self.writer = None;
         self.reader = None;
         self.console = None;
@@ -21,6 +22,7 @@ impl Process {
 
     pub fn force(&mut self) -> Result<(), Failure> {
         self.collect()?;
+        self.job = None;
         let Some(child) = &self.child else {
             return Ok(());
         };

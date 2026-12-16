@@ -2,6 +2,7 @@ use super::{
     Process,
     env::{block, line, wide},
     handle::{Console, Handle, Security},
+    job,
     pipe::pair,
     reader::Reader,
     writer::Writer,
@@ -19,10 +20,11 @@ use windows_sys::Win32::{
     System::{
         Console::{COORD, CreatePseudoConsole},
         Threading::{
-            CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
-            EXTENDED_STARTUPINFO_PRESENT, InitializeProcThreadAttributeList,
-            LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION,
-            STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
+            CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+            DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread,
+            STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
         },
     },
 };
@@ -122,8 +124,10 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
     let mut command = line(&launch.program, &launch.arguments);
     let mut environment = block(&launch.environment);
     let cwd = wide(launch.cwd.as_os_str());
+    let reader = Reader::new(read).map_err(|error| Failure::io(Stage::Open, error))?;
+    let writer = Writer::new(write).map_err(|error| Failure::io(Stage::Open, error))?;
     let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
-    let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
+    let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
     let ok = unsafe {
         CreateProcessW(
             program.as_ptr(),
@@ -142,16 +146,26 @@ pub(super) fn start(launch: Launch) -> Result<Process, Failure> {
     if ok == 0 {
         return Err(Failure::io(Stage::Launch, io::Error::last_os_error()));
     }
+    let job = job::assign(info.hProcess);
+    super::priority::promote(info.hProcess);
+    if unsafe { ResumeThread(info.hThread) } == u32::MAX {
+        let error = io::Error::last_os_error();
+        unsafe {
+            TerminateProcess(info.hProcess, 1);
+            CloseHandle(info.hThread);
+            CloseHandle(info.hProcess);
+        }
+        return Err(Failure::io(Stage::Launch, error));
+    }
     unsafe {
         CloseHandle(info.hThread);
     }
     let child = Handle::new(info.hProcess).map_err(|error| Failure::io(Stage::Launch, error))?;
-    let reader = Reader::new(read).map_err(|error| Failure::io(Stage::Open, error))?;
-    let writer = Writer::new(write).map_err(|error| Failure::io(Stage::Open, error))?;
     Ok(Process {
         console: Some(console),
         reader: Some(reader),
         writer: Some(writer),
+        job,
         child: Some(child.into()),
         id: info.dwProcessId,
         size: AtomicU32::new(pack(launch.size)),

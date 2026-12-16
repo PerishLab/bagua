@@ -29,7 +29,7 @@ pub use size::Size;
 )))]
 pub use unsupported::Process;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-pub use windows::Process;
+pub use windows::{Process, normalize};
 
 pub const SUPPORTED: bool = cfg!(any(
     all(target_os = "linux", target_arch = "x86_64"),

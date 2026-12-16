@@ -146,7 +146,10 @@ pub(crate) fn run(
         rustix::process::setsid().map_err(std::io::Error::from)?;
     }
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    let _ = orphan;
+    {
+        let _ = orphan;
+        pty::normalize();
+    }
     let (signals, stop) = listen()?;
     let mut service =
         bagua::ipc::Service::identified(path, config.history(), Some(invocation.image))?;
@@ -167,6 +170,8 @@ pub(crate) fn run(
 }
 
 pub(crate) fn keeper(socket: &Path, pane: u64, stamp: &str) -> Result<(), Error> {
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    pty::normalize();
     let instance = bagua::keeper::parse(stamp).ok_or(protocol::Failure::Payload)?;
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes)?;
