@@ -1,3 +1,4 @@
+pub(super) mod admission;
 pub(super) mod latency;
 pub(super) mod refresh;
 mod wait;
@@ -67,6 +68,9 @@ impl Runner {
     }
 
     pub(super) fn event(&mut self, event: Event) -> Result<(), Error> {
+        if !matches!(event, Event::Mouse(_)) {
+            self.wheel = None;
+        }
         if self.app.picking() && self.picker(&event) {
             return Ok(());
         }
@@ -108,6 +112,9 @@ impl Runner {
             }
             _ => return Ok(()),
         };
+        if !matches!(&commands, Ok(items) if !items.is_empty()) {
+            self.wheel = None;
+        }
         self.commands(commands)
     }
 
@@ -254,29 +261,11 @@ impl Runner {
         Ok(Ok(Vec::new()))
     }
 
-    pub(super) fn admit(&mut self, command: Command) -> bool {
-        if let Command::History { pane, read } = &command {
-            let target = *pane;
-            let snapshot = read.clone();
-            if !self.enqueue(command) {
-                self.app.discard(target, &snapshot);
-                return false;
-            }
-            return true;
-        }
-        let pane = match &command {
-            Command::Send { pane, input } if !matches!(input, protocol::Input::Mouse(_)) => {
-                Some(*pane)
-            }
-            _ => None,
-        };
-        let admitted = self.enqueue(command);
-        if admitted && let Some(pane) = pane.filter(|pane| self.app.focus() == Some(*pane)) {
-            let now = Instant::now();
-            self.presentation.input(pane, now);
-            self.latency.admit(pane, now);
-        }
-        admitted
+    pub(super) fn buffered(&self, now: Instant) -> bool {
+        let clear = self.recovery.is_none() && !self.suspended && !self.fenced();
+        let intents = !self.intents.is_empty() && clear;
+        let keyboard = self.accepting() && self.keyboard.ready(now);
+        intents || keyboard
     }
 
     pub(super) fn commands(

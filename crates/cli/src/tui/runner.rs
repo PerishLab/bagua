@@ -83,6 +83,7 @@ pub(super) struct Runner {
     activity: Option<Instant>,
     counts: [u64; 4],
     measured: client::Metrics,
+    wheel: Option<flow::admission::Burst>,
     latency: flow::latency::Tracker,
 }
 
@@ -124,6 +125,7 @@ impl Runner {
             activity: None,
             counts: [0; 4],
             measured: client::Metrics::default(),
+            wheel: None,
             latency: flow::latency::Tracker::default(),
         }
     }

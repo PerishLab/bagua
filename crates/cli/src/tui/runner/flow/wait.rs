@@ -6,13 +6,6 @@ impl Runner {
         self.leaving.is_none() && room
     }
 
-    pub(in crate::tui::runner) fn buffered(&self, now: Instant) -> bool {
-        let clear = self.recovery.is_none() && !self.suspended && !self.fenced();
-        let intents = !self.intents.is_empty() && clear;
-        let keyboard = self.accepting() && self.keyboard.ready(now);
-        intents || keyboard
-    }
-
     fn deadline(&self) -> Option<Duration> {
         let now = Instant::now();
         let paint = (self.app.dirty() && !self.suspended).then(|| now + self.cadence(now));
@@ -22,6 +15,7 @@ impl Runner {
             .deadline()
             .into_iter()
             .chain(keyboard)
+            .chain(self.wake())
             .chain(paint)
             .chain(self.activity)
             .chain(self.latency.deadline())
