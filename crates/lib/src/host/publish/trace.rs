@@ -162,3 +162,60 @@ fn visible() {
     pane.synchronize(at(25));
     assert!(!pane.summary(id).synchronized);
 }
+
+#[test]
+fn backoff() {
+    let mut pane = Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
+    let mut metrics = protocol::wire::Telemetry::default();
+    let start = Instant::now() - Duration::from_secs(1);
+    let at = |ms| start + Duration::from_millis(ms);
+    for (open, end) in [(0, 16), (20, 24), (30, 31)] {
+        pane.ingest(b"\x1b[?2026h", at(open), &mut metrics).unwrap();
+        pane.synchronize(at(open));
+        assert_eq!(pane.release(), Some(at(end)));
+        pane.synchronize(at(end));
+        assert!(pane.released);
+        pane.synchronize(at(end + 1));
+        pane.ingest(b"\x1b[?2026l", at(end + 2), &mut metrics)
+            .unwrap();
+        pane.synchronize(at(end + 2));
+    }
+    assert_eq!(pane.streak, 3);
+    pane.ingest(b"\x1b[?2026h", at(40), &mut metrics).unwrap();
+    pane.synchronize(at(40));
+    assert_eq!(pane.held, Some(at(40)));
+    assert!(pane.released && !pane.holding());
+    assert_eq!(pane.release(), None);
+    pane.synchronize(at(41));
+    pane.ingest(b"\x1b[?2026l", at(42), &mut metrics).unwrap();
+    pane.synchronize(at(42));
+    assert_eq!(pane.streak, 3);
+    assert_eq!([pane.profile.holds, pane.profile.timeouts], [3, 3]);
+}
+
+#[test]
+fn recovery() {
+    let mut pane = Pane::new(terminal::Extent::new(80, 24).unwrap(), Default::default()).unwrap();
+    let mut metrics = protocol::wire::Telemetry::default();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    pane.streak = 1;
+    pane.ingest(b"\x1b[?2026h", start, &mut metrics).unwrap();
+    pane.synchronize(start);
+    assert_eq!(pane.release(), Some(at(4)));
+    pane.ingest(b"\x1b[?2026l", at(3), &mut metrics).unwrap();
+    pane.synchronize(at(3));
+    assert_eq!(pane.streak, 0);
+    pane.streak = 3;
+    pane.ingest(b"ordinary", at(4), &mut metrics).unwrap();
+    pane.synchronize(at(4));
+    assert_eq!(pane.streak, 3);
+    pane.ingest(b"\x1b[?2026hatomic\x1b[?2026l", at(5), &mut metrics)
+        .unwrap();
+    pane.synchronize(at(5));
+    assert_eq!(pane.streak, 0);
+    pane.ingest(b"\x1b[?2026h", at(6), &mut metrics).unwrap();
+    pane.synchronize(at(6));
+    assert_eq!(pane.release(), Some(at(22)));
+    assert_eq!([pane.profile.holds, pane.profile.timeouts], [2, 0]);
+}
