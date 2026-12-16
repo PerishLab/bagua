@@ -119,18 +119,35 @@ impl Pane {
     }
 
     pub(in crate::host) fn synchronize(&mut self, now: Instant) {
-        if self.engine.synchronized() {
-            if self.held.is_none() {
-                self.profile.holds = self.profile.holds.saturating_add(1);
+        let observed = std::mem::take(&mut self.observed);
+        if !self.engine.synchronized() {
+            if observed || (self.held.is_some() && !self.released) {
+                self.streak = 0;
             }
-            let at = self.held.get_or_insert(now + Duration::from_millis(16));
-            if !self.released && now >= *at {
-                self.profile.timeouts = self.profile.timeouts.saturating_add(1);
-            }
-            self.released = now >= *at;
-        } else {
             self.held = None;
             self.released = false;
+            return;
+        }
+        if self.released {
+            return;
+        }
+        if self.held.is_none() {
+            let budget = match self.streak {
+                0 => 16,
+                1 => 4,
+                2 => 1,
+                _ => 0,
+            };
+            self.held = Some(now + Duration::from_millis(budget));
+            if budget == 0 {
+                self.released = true;
+                return;
+            }
+            self.profile.holds = self.profile.holds.saturating_add(1);
+        } else if self.held.is_some_and(|at| now >= at) {
+            self.profile.timeouts = self.profile.timeouts.saturating_add(1);
+            self.streak = self.streak.saturating_add(1);
+            self.released = true;
         }
     }
 

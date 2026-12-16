@@ -234,6 +234,7 @@ impl Pane {
         let mut synchronized = false;
         for chunk in bytes.chunks(terminal::CHUNK) {
             let prior = self.engine.position().y;
+            let active = self.engine.synchronized();
             let report = self
                 .engine
                 .feed(chunk)
@@ -247,6 +248,7 @@ impl Pane {
             primary = primary.saturating_add(report.primary);
             rewinds = rewinds.saturating_add(u64::from(current < prior));
             synchronized |= report.synchronized;
+            self.observed |= !active && report.synchronized;
         }
         metrics
             .terminal
