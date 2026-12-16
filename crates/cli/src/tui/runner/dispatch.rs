@@ -36,12 +36,25 @@ impl Runner {
         }
         let mut dispatched = false;
         while let Some(queued) = self.queue.front().cloned() {
+            if self.queue.len() == 1
+                && self
+                    .wheel
+                    .as_mut()
+                    .is_some_and(|burst| burst.waiting(Instant::now()))
+            {
+                return Ok(());
+            }
             let sending = matches!(queued.command, Command::Send { .. });
             if !self.dispatch(queued)? {
                 return Ok(());
             }
             let command = self.queue.pop_front().unwrap();
             self.bytes -= weight(&command.command);
+            if self.queue.is_empty()
+                && let Some(burst) = &mut self.wheel
+            {
+                burst.sent(Instant::now());
+            }
             dispatched = true;
             if !sending || self.jobs.len() >= 16 {
                 return Ok(());

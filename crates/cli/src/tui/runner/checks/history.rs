@@ -28,6 +28,7 @@ fn burst() {
     });
     for _ in 0..120 {
         runner.event(wheel.clone()).unwrap();
+        assert!(runner.wheel.is_none());
         assert!(runner.queue.len() <= 1);
     }
     let frame = String::from_utf8(runner.app.draw().unwrap()).unwrap();
@@ -190,4 +191,55 @@ fn gating() {
     assert!(!runner.accepting());
     runner.keyboard.push(b"\x1b[<64;2;2M").unwrap();
     assert!(!runner.buffered(now));
+}
+
+#[test]
+fn interleaved() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let (mut runner, mut wire, _) = setup();
+    let pane = runner.app.focus().unwrap();
+    let mut engine = Engine::new(Extent::new(80, 24).unwrap(), 0).unwrap();
+    engine.feed(b"\x1b[?1049h\x1b[?1000h\x1b[?1006h").unwrap();
+    runner
+        .receive(Message::Screen {
+            pane,
+            state: Screen::from(&engine.frame()),
+        })
+        .unwrap();
+    let wheel = |column| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    runner.event(wheel(1)).unwrap();
+    runner.pending().unwrap();
+    runner.channel.flush().unwrap();
+    assert!(
+        matches!(wire.take().unwrap().command, Command::Send {input: protocol::Input::Mouse(mouse), ..} if mouse.position.x == 1)
+    );
+    for column in 2..20 {
+        runner.event(wheel(column)).unwrap();
+    }
+    assert!(runner.wake().is_some());
+    runner
+        .event(Event::Key(KeyEvent::new(
+            KeyCode::Char('a'),
+            KeyModifiers::NONE,
+        )))
+        .unwrap();
+    assert!(runner.wake().is_none());
+    runner.event(wheel(20)).unwrap();
+    assert_eq!(runner.queue.len(), 3);
+    assert!(
+        matches!(runner.queue[0].command, Command::Send { input: protocol::Input::Mouse(mouse), .. } if mouse.position.x == 19)
+    );
+    assert!(
+        matches!(&runner.queue[1].command, Command::Send { input: protocol::Input::Text(text), .. } if text == "a")
+    );
+    assert!(
+        matches!(runner.queue[2].command, Command::Send { input: protocol::Input::Mouse(mouse), .. } if mouse.position.x == 20)
+    );
 }

@@ -80,6 +80,7 @@ impl Runner {
         self.intents.clear();
         self.staged = 0;
         self.queue.clear();
+        self.wheel = None;
         self.bytes = 0;
         self.fence = None;
         self.watermark = None;
